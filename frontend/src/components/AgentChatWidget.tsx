@@ -10,14 +10,12 @@ import {
   MessageSquare, 
   BrainCircuit, 
   Minimize2, 
-  Maximize2,
-  Zap
+  Maximize2
 } from 'lucide-react';
 import { useAgentChat } from '@/hooks/useAgentChat';
 import { useSession } from 'next-auth/react';
 import { usePathname } from 'next/navigation';
 import StudentAssistantPanel from '@/components/StudentAssistantPanel';
-import AgenticCommandBox from '@/components/agentic/AgenticCommandBox';
 import cn from 'clsx';
 
 const ROLE_ASSISTANCE: Record<string, { label: string; questions: string[] }> = {
@@ -44,7 +42,6 @@ export default function AgentChatWidget() {
 
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [activeTab, setActiveTab] = useState<'advisor' | 'actions'>('advisor');
   const [inputText, setInputText] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   
@@ -107,9 +104,7 @@ export default function AgentChatWidget() {
                 <div>
                   <h3 className="font-semibold text-sm">Incubation AI Assistant</h3>
                   <p className="text-blue-100 text-xs">
-                    {activeTab === 'actions' 
-                      ? 'Autonomous Agent Control' 
-                      : (studentMode ? 'Answers from your saved records' : `${roleGuidance.label} guidance`)}
+                    {studentMode ? 'Answers from your saved records' : `${roleGuidance.label} guidance`}
                   </p>
                 </div>
               </div>
@@ -131,44 +126,9 @@ export default function AgentChatWidget() {
               </div>
             </div>
 
-            {/* Clean Tab Switcher: Exactly ONE active interface at a time */}
-            <div className="flex border-b border-gray-200 dark:border-gray-800 bg-gray-100/70 dark:bg-gray-950 shrink-0 px-3 pt-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab('advisor')}
-                className={cn(
-                  "flex-1 py-2 px-3 text-xs font-semibold rounded-t-lg flex items-center justify-center gap-1.5 transition-all border-b-2",
-                  activeTab === 'advisor'
-                    ? "bg-white dark:bg-gray-900 border-blue-600 text-blue-600 dark:text-blue-400 shadow-sm"
-                    : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-white/50"
-                )}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                {studentMode ? 'Records Assistant' : 'AI Advisor'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('actions')}
-                className={cn(
-                  "flex-1 py-2 px-3 text-xs font-semibold rounded-t-lg flex items-center justify-center gap-1.5 transition-all border-b-2",
-                  activeTab === 'actions'
-                    ? "bg-white dark:bg-gray-900 border-blue-600 text-blue-600 dark:text-blue-400 shadow-sm"
-                    : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-white/50"
-                )}
-              >
-                <Zap className="w-3.5 h-3.5 text-blue-600" />
-                Agent Actions
-              </button>
-            </div>
-
-            {/* Tab 1: Agent Actions & Commands */}
-            {activeTab === 'actions' ? (
-              <AgenticCommandBox />
-            ) : studentMode ? (
-              /* Tab 2 (Student): Saved Records Assistant */
+            {studentMode ? (
               <StudentAssistantPanel />
             ) : (
-              /* Tab 2 (All Other Roles): Role Guidance AI Advisor */
               <>
                 {/* Messages Area */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-gray-50 dark:bg-gray-950/50">
