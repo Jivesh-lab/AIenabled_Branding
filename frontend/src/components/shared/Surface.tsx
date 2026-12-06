@@ -1,7 +1,6 @@
 /**
  * Core surface primitives for the DBIT Incubation Centre.
  * Premium SaaS aesthetic: calm institutional surfaces, crisp borders, intentional typography.
- * No rainbow gradients, no excessive pulsing, no AI-generated flourishes.
  */
 import React from "react";
 import Link from "next/link";
@@ -12,31 +11,34 @@ import type { StatusTone } from "@/types/status";
 export function Card({
   children,
   className,
+  variant = "bordered",
   interactive = false,
-  variant = "default",
   onClick,
 }: {
   children: React.ReactNode;
   className?: string;
+  variant?: "default" | "bordered" | "subtle" | "elevated" | "brand" | "ghost" | "dark";
   interactive?: boolean;
-  variant?: "default" | "subtle" | "elevated" | "brand";
   onClick?: () => void;
 }) {
-  const variantStyles = {
-    default: "bg-white border-line text-ink shadow-xs",
-    subtle: "bg-canvas/50 border-line text-ink",
+  const variantStyles: Record<string, string> = {
+    default: "bg-white border-line text-ink shadow-[0_1px_2px_rgba(16,27,53,0.04)]",
+    bordered: "border border-line bg-white",
+    subtle: "bg-canvas/60 border border-line/70 text-ink",
     elevated:
       "bg-white border-line text-ink shadow-[0_8px_24px_rgba(16,27,53,0.06)] shadow-[0_1px_2px_rgba(16,27,53,0.04)]",
     brand: "bg-brand-deep border-brand-deep/30 text-white shadow-xs",
+    ghost: "border-none bg-transparent",
+    dark: "bg-dark-panel border-dark-border text-dark-text shadow-lg",
   };
 
   return (
     <div
       onClick={onClick}
       className={cn(
-        "rounded-2xl border transition-all duration-200",
-        variantStyles[variant],
-        interactive && "cursor-pointer hover:border-brand/40 hover:shadow-[0_12px_28px_rgba(16,27,53,0.08)]",
+        "rounded-xl border transition-all duration-150",
+        variantStyles[variant] || variantStyles.bordered,
+        interactive && "cursor-pointer hover:border-brand/40 hover:bg-[#F8FAFC] hover:shadow-xs",
         className
       )}
     >
@@ -116,7 +118,7 @@ export function SectionHeading({
       {action && (
         <Link
           href={action.href}
-          className="group inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand transition-colors hover:text-brand-hover"
+          className="group inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand transition-colors hover:text-brand-hover hover:underline"
         >
           {action.label}
           <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
@@ -127,30 +129,36 @@ export function SectionHeading({
 }
 
 const TONE_CLASS: Record<StatusTone, string> = {
-  progress: "border-brand/25 bg-brand-soft text-brand font-medium",
-  info: "border-teal/25 bg-teal-soft text-teal font-medium",
-  attention: "border-amber-200 bg-amber-50 text-amber-800 font-medium",
+  // Brand blue — active work
+  progress: "border-brand/20 bg-brand-soft text-brand font-medium",
+  // Cyan/Teal — informational stage
+  info: "border-brand-cyan/25 bg-brand-cyan-soft text-brand-cyan-ink font-medium",
+  // Amber / Gold — genuinely needs attention
+  attention: "border-amber-200 bg-amber-50 text-amber-900 font-medium",
   success: "border-emerald-200 bg-emerald-50 text-emerald-800 font-medium",
-  danger: "border-rose-200 bg-rose-50 text-rose-800 font-medium",
-  neutral: "border-slate-200 bg-slate-100 text-slate-700 font-medium",
+  danger: "border-red-200 bg-red-50 text-red-800 font-medium",
+  neutral: "border-line bg-canvas text-muted-ink font-medium",
 };
 
 const DOT_COLOR: Record<StatusTone, string> = {
   progress: "bg-brand",
-  info: "bg-teal",
+  info: "bg-brand-cyan",
   attention: "bg-amber-600",
   success: "bg-emerald-600",
-  danger: "bg-rose-600",
+  danger: "bg-red-600",
   neutral: "bg-slate-400",
 };
+
 
 export function StatusBadge({
   label,
   tone,
+  className,
   withDot = true,
 }: {
   label: string;
   tone: StatusTone;
+  className?: string;
   withDot?: boolean;
 }) {
   return (
@@ -158,11 +166,12 @@ export function StatusBadge({
       className={cn(
         "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5",
         "text-[11px] font-medium leading-none tracking-normal",
-        TONE_CLASS[tone]
+        TONE_CLASS[tone],
+        className
       )}
     >
       {withDot && (
-        <span aria-hidden="true" className={cn("size-1.5 rounded-full shrink-0", DOT_COLOR[tone])} />
+        <span aria-hidden="true" className={cn("size-1.5 rounded-full shrink-0", DOT_COLOR[tone] || "bg-slate-400")} />
       )}
       {label}
     </span>
@@ -171,9 +180,10 @@ export function StatusBadge({
 
 export function MaturityTag({ label }: { label: string }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
-      <span aria-hidden="true" className="size-1 rounded-full bg-slate-400" />
-      <span>{label}</span>
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded border border-line bg-white px-2 py-0.5 text-[11px] font-medium text-ink">
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-brand-cyan" />
+      <span className="sr-only">Maturity: </span>
+      {label}
     </span>
   );
 }
@@ -192,9 +202,9 @@ export function ProgressBar({
   return (
     <div className="w-full">
       {label && (
-        <div className="mb-1 flex items-center justify-between text-[11px] font-medium">
-          <span className="text-muted-ink">{label}</span>
-          <span className="font-semibold text-ink tabular-nums">{currentVal}%</span>
+        <div className="mb-1.5 flex items-center justify-between text-xs">
+          <span className="text-[12px] font-medium text-muted-ink">{label}</span>
+          <span className="tabular-nums text-[12px] font-semibold text-ink">{currentVal}%</span>
         </div>
       )}
       <div

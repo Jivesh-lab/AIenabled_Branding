@@ -7,6 +7,7 @@ import AdminPipeline from "@/components/agentic/AdminPipeline";
 import ApprovalsPanel from "@/components/agentic/ApprovalsPanel";
 import AgentActivityFeed from "@/components/agentic/AgentActivityFeed";
 import AttentionPanel from "@/components/agentic/AttentionPanel";
+import MentorWorkloadPanel from "@/components/agentic/MentorWorkloadPanel";
 import { Card, SectionHeading, SectionDivider, StatusBadge } from "@/components/shared/Surface";
 import {
   Users,
@@ -15,10 +16,9 @@ import {
   FileSpreadsheet,
   Megaphone,
   BarChart3,
-  CheckCircle2,
-  ArrowRight,
   ShieldAlert,
-  Loader2,
+  ArrowRight,
+  CheckCircle2,
 } from "lucide-react";
 
 type StatsData = {
@@ -53,6 +53,11 @@ const INITIAL_STATS: StatsData = {
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState<StatsData>(INITIAL_STATS);
   const [loading, setLoading] = useState(true);
+  const mentorCount = stats.roleBreakdown.mentor || 0;
+  const studentCount = stats.roleBreakdown.student || 0;
+  const facultyCount = stats.roleBreakdown.faculty || 0;
+  const investorCount = stats.roleBreakdown.investor || 0;
+
 
   useEffect(() => {
     async function fetchStats() {
@@ -84,11 +89,6 @@ export default function AdminDashboardPage() {
     fetchStats();
   }, []);
 
-  const studentCount = stats.roleBreakdown?.student ?? 0;
-  const facultyCount = stats.roleBreakdown?.faculty ?? 0;
-  const mentorCount = stats.roleBreakdown?.mentor ?? 0;
-  const investorCount = stats.roleBreakdown?.investor ?? 0;
-
   return (
     <PageContainer
       title="Incubation Operations"
@@ -104,6 +104,9 @@ export default function AdminDashboardPage() {
           <AgentActivityFeed title="Agent activity" limit={15} />
           <AttentionPanel title="Needs attention across the centre" />
         </div>
+
+        <SectionDivider label="Mentor workload & interests" />
+        <MentorWorkloadPanel />
 
         <SectionDivider label="People & account management" />
         <details className="group rounded-2xl border border-line bg-white shadow-sm">

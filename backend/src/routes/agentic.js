@@ -22,7 +22,7 @@ const workflowAgent = require('../agentic/agents/workflowAgent');
 const investorAgent = require('../agentic/agents/investorAgent');
 const monitoringAgent = require('../agentic/agents/monitoringAgent');
 const assistant = require('../agentic/assistant');
-const { integrationStatus } = require('../agentic/config');
+const { integrationStatus, getConfig } = require('../agentic/config');
 const User = require('../models/User');
 const { validateWindows, windowsFor } = require('../agentic/tools/workingHours');
 const googleCalendar = require('../agentic/tools/google');
@@ -133,20 +133,209 @@ router.get('/documents', wrap(async (req, res) => {
   res.json({ success: true, data: docs.map((d) => ({ id: String(d._id), kind: d.kind, title: d.title, markdown: d.markdown, generatedBy: d.generatedBy, createdAt: d.createdAt })) });
 }));
 
+function cleanStringList(input, maxItems = 25) {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of input) {
+    const val = String(raw || '').trim();
+    if (!val || val.length > 60) continue;
+    const key = val.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(val);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function mentorSummary(mentorDoc, projects, requests, defaultCapacity) {
+  const id = String(mentorDoc._id);
+  const p = mentorDoc.profile || {};
+  const interests = cleanStringList([...(p.interests || []), ...(p.areasOfInterest || []), ...(p.focusAreas || [])]);
+  const expertise = cleanStringList([...(p.expertise || []), ...(p.domains || []), ...(p.sectors || []), ...(p.skills || [])]);
+  const stages = cleanStringList(p.stages || [], 10);
+  const maxMentees = Math.max(1, Math.min(20, Number(p.maxMentees ?? p.capacity ?? defaultCapacity) || defaultCapacity));
+  const availability = p.availability === 'unavailable' ? 'unavailable' : 'available';
+
+  const activeProjects = projects.filter((proj) => String(proj.mentorUserId || '') === id);
+  const confirmedIds = new Set(activeProjects.map((proj) => proj.id));
+  const pendingRequests = requests.filter((r) => String(r.mentorUserId || '') === id && r.status === 'pending' && !confirmedIds.has(r.projectId));
+  const acceptedRequests = requests.filter((r) => String(r.mentorUserId || '') === id && r.status === 'accepted' && !confirmedIds.has(r.projectId));
+  const currentLoad = activeProjects.length + acceptedRequests.length + pendingRequests.length;
+  const freeSlots = availability === 'unavailable' ? 0 : Math.max(0, maxMentees - currentLoad);
+
+  return {
+    id,
+    name: mentorDoc.name,
+    email: mentorDoc.email,
+    organization: p.organization || '',
+    designation: p.designation || '',
+    location: p.location || '',
+    phone: p.phone || '',
+    linkedin: p.linkedin || '',
+    website: p.website || '',
+    bio: p.bio || '',
+    interests,
+    expertise,
+    stages,
+    availability,
+    maxMentees,
+    activeProjectsCount: activeProjects.length,
+    acceptedAwaitingCount: acceptedRequests.length,
+    pendingRequestsCount: pendingRequests.length,
+    currentLoad,
+    freeSlots,
+    daysAvailable: cleanStringList(p.daysAvailable || [], 7),
+    timeSlot: p.timeSlot || '',
+    sessionFormat: cleanStringList(p.sessionFormat || [], 5),
+    assignedProjects: activeProjects.map((proj) => ({
+      id: proj.id,
+      title: proj.title,
+      domain: proj.domain,
+      stage: proj.stage,
+      health: proj.health,
+    })),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Mentor
 // ---------------------------------------------------------------------------
-router.get('/mentor/requests', requireRole('mentor'), wrap(async (req, res) => {
-  const rows = await MentorRequest.find({ mentorUserId: String(req.user.id) }).sort({ requestedAt: -1 }).limit(50).lean();
+router.get('/mentor/requests', requireRole('mentor', 'admin'), wrap(async (req, res) => {
+  const filter = req.user.role === 'mentor' ? { mentorUserId: String(req.user.id) } : {};
+  const rows = await MentorRequest.find(filter).sort({ requestedAt: -1 }).limit(50).lean();
   const projects = await FacultyProject.find({ id: { $in: rows.map((r) => r.projectId) } }).lean();
   const byId = new Map(projects.map((p) => [p.id, p]));
+
+  let workload = null;
+  if (req.user.role === 'mentor') {
+    const [mentorDoc, activeProj, openReqs] = await Promise.all([
+      User.findById(req.user.id).select('_id name email profile').lean(),
+      FacultyProject.find({ mentorUserId: String(req.user.id) }).select('id title domain stage health mentorUserId').lean(),
+      MentorRequest.find({ mentorUserId: String(req.user.id), status: { $in: ['pending', 'accepted'] } }).select('projectId mentorUserId status').lean(),
+    ]);
+    if (mentorDoc) {
+      const s = mentorSummary(mentorDoc, activeProj, openReqs, getConfig().mentor.defaultCapacity);
+      workload = {
+        active: s.activeProjectsCount,
+        acceptedAwaiting: s.acceptedAwaitingCount,
+        pending: s.pendingRequestsCount,
+        currentLoad: s.currentLoad,
+        capacity: s.maxMentees,
+        free: s.freeSlots,
+        availability: s.availability,
+        interests: s.interests,
+      };
+    }
+  }
+
   res.json({
     success: true,
+    workload,
     data: rows.map((r) => ({
-      id: String(r._id), status: r.status, projectTitle: r.projectTitle, domain: byId.get(r.projectId)?.domain, stage: byId.get(r.projectId)?.stage, description: byId.get(r.projectId)?.description,
-      why: r.reasons, requestedAt: r.requestedAt, dueAt: r.dueAt, respondedAt: r.respondedAt, expired: r.status === 'pending' && new Date(r.dueAt) < new Date(),
+      id: String(r._id),
+      status: r.status,
+      projectId: r.projectId,
+      projectTitle: r.projectTitle,
+      domain: byId.get(r.projectId)?.domain,
+      stage: byId.get(r.projectId)?.stage,
+      description: byId.get(r.projectId)?.description,
+      score: r.score || 0,
+      why: r.reasons || [],
+      requestedAt: r.requestedAt,
+      dueAt: r.dueAt,
+      respondedAt: r.respondedAt,
+      responseNote: r.responseNote || '',
+      expired: r.status === 'pending' && new Date(r.dueAt) < new Date(),
     })),
   });
+}));
+
+router.get('/mentor/profile', requireRole('mentor', 'admin'), wrap(async (req, res) => {
+  let targetId = req.user.id;
+  if (req.user.role !== 'mentor') {
+    if (req.query.mentorUserId) {
+      targetId = String(req.query.mentorUserId);
+    } else {
+      const firstMentor = await User.findOne({ role: 'mentor', status: 'active', isSoftDeleted: { $ne: true } }).select('_id').lean();
+      if (!firstMentor) return res.status(404).json({ success: false, message: 'No active mentor profiles found.' });
+      targetId = String(firstMentor._id);
+    }
+  }
+  const [mentorDoc, activeProj, openReqs] = await Promise.all([
+    User.findById(targetId).select('_id name email role profile').lean(),
+    FacultyProject.find({ mentorUserId: String(targetId) }).select('id title domain stage health mentorUserId').lean(),
+    MentorRequest.find({ mentorUserId: String(targetId), status: { $in: ['pending', 'accepted'] } }).select('projectId mentorUserId status').lean(),
+  ]);
+  if (!mentorDoc) return res.status(404).json({ success: false, message: 'Mentor profile not found.' });
+  const summary = mentorSummary(mentorDoc, activeProj, openReqs, getConfig().mentor.defaultCapacity);
+  res.json({ success: true, data: summary, canEdit: req.user.role === 'mentor' || req.user.role === 'super_admin' || req.user.role === 'admin' });
+}));
+
+router.put('/mentor/profile', requireRole('mentor', 'admin'), wrap(async (req, res) => {
+  const targetId = req.user.role === 'mentor' ? String(req.user.id) : String(req.body?.mentorUserId || req.user.id);
+  const existing = await User.findById(targetId).select('_id name email role profile').lean();
+  if (!existing || existing.role !== 'mentor') {
+    return res.status(404).json({ success: false, message: 'Mentor account not found.' });
+  }
+
+  const body = req.body || {};
+  const nextProfile = { ...(existing.profile || {}) };
+  if (Array.isArray(body.interests)) nextProfile.interests = cleanStringList(body.interests, 25);
+  if (Array.isArray(body.expertise)) nextProfile.expertise = cleanStringList(body.expertise, 25);
+  if (Array.isArray(body.stages)) nextProfile.stages = cleanStringList(body.stages, 10);
+  if (body.maxMentees !== undefined) {
+    const parsedMax = Number(body.maxMentees);
+    if (!Number.isFinite(parsedMax) || parsedMax < 1 || parsedMax > 20) {
+      return res.status(400).json({ success: false, message: 'Max project capacity must be between 1 and 20.' });
+    }
+    nextProfile.maxMentees = Math.round(parsedMax);
+  }
+  if (body.availability !== undefined) {
+    if (!['available', 'unavailable'].includes(body.availability)) {
+      return res.status(400).json({ success: false, message: 'Availability must be available or unavailable.' });
+    }
+    nextProfile.availability = body.availability;
+  }
+  for (const field of ['bio', 'organization', 'designation', 'location', 'phone', 'linkedin', 'website', 'timeSlot']) {
+    if (typeof body[field] === 'string') {
+      nextProfile[field] = body[field].trim().slice(0, field === 'bio' ? 2000 : 200);
+    }
+  }
+  if (Array.isArray(body.daysAvailable)) nextProfile.daysAvailable = cleanStringList(body.daysAvailable, 7);
+  if (Array.isArray(body.sessionFormat)) nextProfile.sessionFormat = cleanStringList(body.sessionFormat, 5);
+
+  const updated = await User.findOneAndUpdate(
+    { _id: existing._id },
+    { $set: { profile: nextProfile } },
+    { returnDocument: 'after' }
+  ).select('_id name email role profile').lean();
+
+  const [activeProj, openReqs] = await Promise.all([
+    FacultyProject.find({ mentorUserId: String(existing._id) }).select('id title domain stage health mentorUserId').lean(),
+    MentorRequest.find({ mentorUserId: String(existing._id), status: { $in: ['pending', 'accepted'] } }).select('projectId mentorUserId status').lean(),
+  ]);
+  const summary = mentorSummary(updated || { ...existing, profile: nextProfile }, activeProj, openReqs, getConfig().mentor.defaultCapacity);
+  res.json({ success: true, message: 'Mentor profile, interests, and workload capacity updated.', data: summary });
+}));
+
+router.get('/mentors/workload', requireRole('mentor', 'faculty', 'admin'), wrap(async (req, res) => {
+  const defaultCap = getConfig().mentor.defaultCapacity;
+  const [mentors, projects, requests] = await Promise.all([
+    User.find({ role: 'mentor', status: 'active', isSoftDeleted: { $ne: true } }).select('_id name email profile').lean(),
+    FacultyProject.find({ mentorUserId: { $ne: null } }).select('id title domain stage health mentorUserId').lean(),
+    MentorRequest.find({ status: { $in: ['pending', 'accepted'] } }).select('projectId mentorUserId status').lean(),
+  ]);
+
+  const list = mentors
+    .map((m) => mentorSummary(m, projects, requests, defaultCap))
+    .sort((a, b) => {
+      if (a.availability !== b.availability) return a.availability === 'available' ? -1 : 1;
+      return a.currentLoad - b.currentLoad || b.freeSlots - a.freeSlots || a.name.localeCompare(b.name);
+    });
+
+  res.json({ success: true, data: list });
 }));
 
 router.post('/mentor/requests/:id/respond', requireRole('mentor'), wrap(async (req, res) => {

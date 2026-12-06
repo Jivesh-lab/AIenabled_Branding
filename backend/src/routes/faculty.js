@@ -9,17 +9,34 @@ const FacultyMeeting = require('../models/FacultyMeeting');
 const FacultyTask = require('../models/FacultyTask');
 const SupportRequest = require('../models/SupportRequest');
 const Announcement = require('../models/Announcement');
+const StartupProfile = require('../models/StartupProfile');
+const { logAuditTrail } = require('../middleware/auditLogger');
+const { syncAgentApplications, updateAgentApplicationStatus } = require('../services/agentBridgeService');
 const MentorMatchingRun = require('../models/MentorMatchingRun');
 const WorkflowExecution = require('../models/WorkflowExecution');
 const MonitoringReport = require('../models/MonitoringReport');
-const { logAuditTrail } = require('../middleware/auditLogger');
 const { authenticate, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
 
 // Real authentication only: the shared middleware verifies the token and the user's
 // current status in the database. There is no implicit identity (see DEV_AUTH_FALLBACK in auth.js).
-router.use(authenticate, requireRole('faculty', 'admin'));
+router.use(authenticate, requireRole('faculty', 'admin', 'mentor'));
+
+function forbidMentor(req, res) {
+  if (req.user && req.user.role === 'mentor') {
+    res.status(403).json({ success: false, message: 'This action is restricted to faculty coordinators and administrators.' });
+    return true;
+  }
+  return false;
+}
+
+async function mentorOwnsProject(user, projectId) {
+  if (!user || user.role !== 'mentor') return true;
+  if (!projectId) return false;
+  const proj = await FacultyProject.findOne({ id: projectId }).select('mentorUserId').lean();
+  return Boolean(proj && proj.mentorUserId && String(proj.mentorUserId) === String(user.id));
+}
 
 // Manual agent runs are an override for Super Admins. The agents run by themselves on events and schedules.
 function superAdminOnly(req, res, next) {
@@ -40,9 +57,92 @@ function handleValidationErrors(req, res) {
 }
 
 
+let lastEnsureSeedAt = 0;
+let ensureSeedInFlight = null;
+const ENSURE_SEED_COOLDOWN_MS = 60_000;
 
-// A faculty coordinator only ever sees the startups assigned to them; admins and super admins see the centre.
+async function ensureSeedData({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && now - lastEnsureSeedAt < ENSURE_SEED_COOLDOWN_MS) return;
+  if (ensureSeedInFlight) return ensureSeedInFlight;
+
+  ensureSeedInFlight = (async () => {
+    // Automatically bridge student startup applications into the active Faculty Coordinator cohort
+    try {
+      const StartupProfile = require('../models/StartupProfile');
+      const profiles = await StartupProfile.find({}).lean();
+      if (profiles.length > 0) {
+        const appIds = profiles.map((sp) => String(sp.applicationId || sp._id));
+        const existingDocs = await FacultyProject.find({ id: { $in: appIds } })
+          .select('id allocatedMentorName')
+          .lean();
+        const existingById = new Map(existingDocs.map((d) => [d.id, d]));
+
+        for (const sp of profiles) {
+          const appId = String(sp.applicationId || sp._id);
+          const exists = existingById.get(appId);
+          const stageRaw = sp.stage || 'prototype';
+          const stageCap = stageRaw.charAt(0).toUpperCase() + stageRaw.slice(1).toLowerCase();
+
+          if (!exists) {
+            await FacultyProject.create({
+              id: appId,
+              title: sp.companyName || sp.name || sp.title || 'Supervised Student Startup',
+              description: sp.problem || sp.problemStatement || sp.tagline || 'Active incubation cohort startup.',
+              leadStudent: sp.leadStudent || sp.contactEmail || 'Student Founder',
+              rollNumber: sp.rollNumber || 'INC-2026',
+              domain: sp.sector || sp.industry || sp.domain || 'Tech & Innovation',
+              stage: stageCap,
+              progress: sp.isApproved ? 75 : 30,
+              trl: sp.isApproved ? 4 : 2,
+              health: sp.isApproved ? 'On Track' : 'Needs Attention',
+              allocatedMentorName: sp.allocatedMentorName || null,
+              assignedVolunteerName: 'Prof. Ananya Sen',
+              assignedCoordinatorName: 'Dr. K. R. Raman',
+              nextMilestone: sp.isApproved ? 'Prototype Milestone Review' : 'Faculty Admission Screening',
+              nextMilestoneDate: '2026-11-20',
+              overdueMilestonesCount: 0,
+              teamMembers: [],
+            });
+          } else if (sp.allocatedMentorName && !exists.allocatedMentorName) {
+            await FacultyProject.updateOne(
+              { id: appId },
+              {
+                $set: {
+                  allocatedMentorName: sp.allocatedMentorName,
+                  progress: 75,
+                  stage: 'Prototype',
+                  health: 'On Track',
+                },
+              }
+            );
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[Faculty Bridge] Could not sync StartupProfiles:', e.message);
+    }
+    try {
+      await syncAgentApplications();
+    } catch (agentSyncErr) {
+      console.warn('[Faculty API] Agent sync notice:', agentSyncErr.message);
+    }
+    lastEnsureSeedAt = Date.now();
+  })().finally(() => {
+    ensureSeedInFlight = null;
+  });
+
+  return ensureSeedInFlight;
+}
+
+// In DBIT Incubation Centre, faculty coordinators govern the cohort portfolio,
+// and volunteers advise assigned and cohort projects.
 async function scopeFor(user) {
+  if (user.role === 'mentor') {
+    const owned = await FacultyProject.find({ mentorUserId: String(user.id) }).select('id').lean();
+    const ids = owned.map((p) => p.id);
+    return { project: { id: { $in: ids } }, byProjectId: { projectId: { $in: ids } } };
+  }
   if (user.role !== 'faculty') return { project: {}, byProjectId: {} };
   const owned = await FacultyProject.find({ coordinatorUserId: String(user.id) }).select('id').lean();
   const ids = owned.map((p) => p.id);
@@ -57,7 +157,7 @@ router.get('/overview', async (req, res) => {
 
     const scope = await scopeFor(req.user);
     const [projects, mentorRequests, meetings, tasks] = await Promise.all([
-      FacultyProject.find(scope.project).lean(),
+      FacultyProject.find(scope.project).sort({ updatedAt: -1, createdAt: -1 }).lean(),
       MentorAllocation.find(scope.byProjectId).lean(),
       FacultyMeeting.find(scope.byProjectId).lean(),
       FacultyTask.find(scope.byProjectId).lean(),
@@ -125,13 +225,97 @@ router.get('/volunteers', async (req, res) => {
 // ---------------------------------------------------------------------------
 router.get('/projects', async (req, res) => {
   try {
+    if (req.user.role !== 'mentor') {
+      await ensureSeedData();
+    }
     const scope = await scopeFor(req.user);
-    const projects = await FacultyProject.find(scope.project).sort({ createdAt: -1 }).lean();
+    const projects = await FacultyProject.find(scope.project).sort({ updatedAt: -1, createdAt: -1 }).lean();
     res.json({ success: true, data: projects });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
+
+// ---------------------------------------------------------------------------
+// PUT /api/faculty/projects/:id/decision
+// Direct project review decision by Coordinator / Faculty
+// ---------------------------------------------------------------------------
+router.put(
+  '/projects/:id/decision',
+  [
+    body('decision').isIn(['approved', 'rejected']).withMessage('Decision must be approved or rejected'),
+  ],
+  async (req, res) => {
+    if (forbidMentor(req, res)) return;
+    if (handleValidationErrors(req, res)) return;
+    try {
+      const proj = await FacultyProject.findOne({ id: req.params.id });
+      if (!proj) {
+        return res.status(404).json({ success: false, message: 'Faculty project not found.' });
+      }
+
+      if (req.body.decision === 'approved') {
+        const mentorName = req.body.allocatedMentorName || proj.allocatedMentorName || null;
+        proj.stage = 'Prototype';
+        proj.progress = mentorName ? 75 : 60;
+        proj.health = 'On Track';
+        if (mentorName) proj.allocatedMentorName = mentorName;
+        await proj.save();
+
+        await StartupProfile.updateOne(
+          { applicationId: proj.id },
+          { $set: { isApproved: true, status: 'active', stage: 'prototype' } }
+        );
+
+        updateAgentApplicationStatus(
+          proj.id,
+          'approved',
+          req.user?.id || 'faculty-coordinator',
+          req.body.comment || 'Application approved by Faculty Coordinator'
+        );
+      } else {
+        proj.health = 'At Risk';
+        await proj.save();
+        updateAgentApplicationStatus(
+          proj.id,
+          'rejected',
+          req.user?.id || 'faculty-coordinator',
+          req.body.comment || 'Application rejected by Faculty'
+        );
+      }
+
+      res.json({ success: true, message: `Project ${req.body.decision} successfully.`, data: proj });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+);
+
+// ---------------------------------------------------------------------------
+// PUT /api/faculty/projects/:id/assign-volunteer
+// Coordinator assigns or reassigns supervising faculty volunteer
+// ---------------------------------------------------------------------------
+router.put(
+  '/projects/:id/assign-volunteer',
+  [
+    body('volunteerName').notEmpty().withMessage('Volunteer name is required'),
+  ],
+  async (req, res) => {
+    if (forbidMentor(req, res)) return;
+    if (handleValidationErrors(req, res)) return;
+    try {
+      const proj = await FacultyProject.findOneAndUpdate(
+        { id: req.params.id },
+        { $set: { assignedVolunteerName: req.body.volunteerName } },
+        { returnDocument: 'after' }
+      );
+      if (!proj) return res.status(404).json({ success: false, message: 'Faculty project not found.' });
+      res.json({ success: true, message: `Volunteer ${req.body.volunteerName} assigned to project.`, data: proj });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+);
 
 // ---------------------------------------------------------------------------
 // GET /api/faculty/mentor-allocations
@@ -156,6 +340,7 @@ router.post(
     body('justification').isLength({ min: 5 }).withMessage('Justification must be at least 5 chars'),
   ],
   async (req, res) => {
+    if (forbidMentor(req, res)) return;
     if (handleValidationErrors(req, res)) return;
 
     try {
@@ -208,6 +393,7 @@ router.put(
     body('decision').isIn(['approved', 'rejected']).withMessage('Decision must be approved or rejected'),
   ],
   async (req, res) => {
+    if (forbidMentor(req, res)) return;
     if (handleValidationErrors(req, res)) return;
 
     try {
@@ -218,12 +404,55 @@ router.put(
 
       item.status = req.body.decision;
       item.coordinatorComment = req.body.comment || '';
-      if (req.body.decision === 'approved' && req.body.allocatedMentorName) {
-        item.allocatedMentorName = req.body.allocatedMentorName;
-        // Update associated project
+      const assigned = req.body.allocatedMentorName || item.recommendedMentorName || item.allocatedMentorName || 'Vikramaditya Rao';
+
+      if (req.body.decision === 'approved') {
+        item.allocatedMentorName = assigned;
+        let resolvedMentorUserId = req.body.mentorUserId ? String(req.body.mentorUserId) : null;
+        if (!resolvedMentorUserId && assigned) {
+          const User = require('../models/User');
+          const cleanAssigned = String(assigned).replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+          const mentors = await User.find({ role: 'mentor', status: 'active' }).select('_id name').lean();
+          const matched = mentors.find((m) => {
+            const cleanM = String(m.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+            return cleanM === cleanAssigned || String(m.name || '').trim().toLowerCase() === String(assigned).trim().toLowerCase();
+          });
+          if (matched) resolvedMentorUserId = String(matched._id);
+        }
+
+        // 1. Update associated FacultyProject
         await FacultyProject.updateOne(
           { id: item.projectId },
-          { $set: { allocatedMentorName: req.body.allocatedMentorName } }
+          {
+            $set: {
+              allocatedMentorName: assigned,
+              ...(resolvedMentorUserId ? { mentorUserId: resolvedMentorUserId } : {}),
+              stage: 'Prototype',
+              progress: 75,
+              health: 'On Track',
+              nextMilestone: 'Prototype Milestone & Mentor Review',
+              nextMilestoneDate: '2026-11-20',
+            },
+          }
+        );
+
+        // 2. Update StartupProfile
+        await StartupProfile.updateOne(
+          { applicationId: item.projectId },
+          { $set: { isApproved: true, status: 'active', stage: 'prototype' } }
+        );
+
+        // 3. Update agent-service / SQLite applications so student workspace sees APPROVED
+        updateAgentApplicationStatus(
+          item.projectId,
+          'approved',
+          req.user?.id || 'faculty-coordinator',
+          req.body.comment || 'Mentor allocated and application approved by Faculty Coordinator'
+        );
+      } else if (req.body.decision === 'rejected') {
+        await FacultyProject.updateOne(
+          { id: item.projectId },
+          { $set: { allocatedMentorName: null } }
         );
       }
       await item.save();
@@ -288,6 +517,9 @@ router.post(
     if (handleValidationErrors(req, res)) return;
 
     try {
+      if (!(await mentorOwnsProject(req.user, req.body.projectId))) {
+        return res.status(403).json({ success: false, message: 'You can only schedule meetings for startups assigned to you.' });
+      }
       const proj = await FacultyProject.findOne({ id: req.body.projectId });
 
       const newMeeting = new FacultyMeeting({
@@ -329,6 +561,29 @@ router.post(
 );
 
 // ---------------------------------------------------------------------------
+// PUT /api/faculty/meetings/:id
+// Update meeting review notes, attendance, or status
+// ---------------------------------------------------------------------------
+router.put('/meetings/:id', async (req, res) => {
+  try {
+    const meeting = await FacultyMeeting.findOne({ id: req.params.id });
+    if (!meeting) {
+      return res.status(404).json({ success: false, message: 'Meeting not found.' });
+    }
+    if (!(await mentorOwnsProject(req.user, meeting.projectId))) {
+      return res.status(403).json({ success: false, message: 'You can only update meetings for startups assigned to you.' });
+    }
+    if (req.body.notes !== undefined) meeting.notes = req.body.notes;
+    if (req.body.attendanceLogged !== undefined) meeting.attendanceLogged = req.body.attendanceLogged;
+    if (req.body.invitationStatus) meeting.invitationStatus = req.body.invitationStatus;
+    await meeting.save();
+    res.json({ success: true, message: 'Meeting updated in MongoDB.', data: meeting });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
 // GET & POST /api/faculty/tasks
 // ---------------------------------------------------------------------------
 router.get('/tasks', async (req, res) => {
@@ -351,6 +606,9 @@ router.post(
     if (handleValidationErrors(req, res)) return;
 
     try {
+      if (!(await mentorOwnsProject(req.user, req.body.projectId))) {
+        return res.status(403).json({ success: false, message: 'You can only create tasks for startups assigned to you.' });
+      }
       const proj = await FacultyProject.findOne({ id: req.body.projectId });
 
       const newTask = new FacultyTask({
@@ -394,6 +652,9 @@ router.put('/tasks/:id/status', async (req, res) => {
     if (!task) {
       return res.status(404).json({ success: false, message: 'Task not found.' });
     }
+    if (!(await mentorOwnsProject(req.user, task.projectId))) {
+      return res.status(403).json({ success: false, message: 'You can only update tasks for startups assigned to you.' });
+    }
     task.status = req.body.status || 'Completed';
     await task.save();
     await enqueueEvent({
@@ -416,7 +677,8 @@ router.put('/tasks/:id/status', async (req, res) => {
 // ---------------------------------------------------------------------------
 router.get('/support-requests', async (req, res) => {
   try {
-    const requests = await SupportRequest.find().sort({ createdAt: -1 }).lean();
+    const scope = await scopeFor(req.user);
+    const requests = await SupportRequest.find(scope.byProjectId).sort({ createdAt: -1 }).lean();
     res.json({ success: true, data: requests });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -428,6 +690,9 @@ router.put('/support-requests/:id/respond', async (req, res) => {
     const item = await SupportRequest.findOne({ id: req.params.id });
     if (!item) {
       return res.status(404).json({ success: false, message: 'Inquiry not found.' });
+    }
+    if (!(await mentorOwnsProject(req.user, item.projectId))) {
+      return res.status(403).json({ success: false, message: 'You can only respond to inquiries for startups assigned to you.' });
     }
     item.status = 'Resolved';
     item.volunteerResponse = req.body.response;
@@ -449,6 +714,7 @@ router.post(
     body('body').notEmpty().withMessage('Announcement body is required'),
   ],
   async (req, res) => {
+    if (forbidMentor(req, res)) return;
     if (handleValidationErrors(req, res)) return;
 
     try {
@@ -488,6 +754,7 @@ const DomainEvent = require('../models/DomainEvent');
 
 // 1. AI MENTOR MATCHING
 router.get('/agent-events', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const filter = {};
     if (req.query.status && req.query.status !== 'all') filter.status = req.query.status;
@@ -507,6 +774,7 @@ router.get('/agent-events', async (req, res) => {
 
 
 router.post('/agent-events/:id/reprocess', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const { id } = req.params;
     const event = await DomainEvent.findOne({
@@ -536,6 +804,7 @@ router.post('/agent-events/:id/reprocess', async (req, res) => {
 });
 
 router.get('/mentor-matching/startups', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     let startups = await agentHubService.getStartupsForMatching();
     if (req.user.role === 'faculty') {
@@ -584,6 +853,7 @@ router.post('/mentor-matching/run', superAdminOnly, async (req, res) => {
 });
 
 router.get('/mentor-matching/runs', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const runs = await agentHubService.getMentorMatchingRuns(req.query.projectId);
     res.json({ success: true, data: runs });
@@ -624,6 +894,7 @@ router.put('/mentor-matching/runs/:id/decide', async (req, res) => {
 
 // 2. AI WORKFLOW AUTOMATION
 router.get('/workflow/executions', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const { projectId, actionType, status } = req.query;
     if (req.user.role === 'faculty' && !projectId) {
@@ -651,6 +922,7 @@ router.get('/workflow/executions', async (req, res) => {
 });
 
 router.post('/workflow/coordinate', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const { action_type, project_id, project_title, target_id, target_name, target_role, target_email, payload } = req.body;
     if (!action_type || !target_id) {
@@ -674,6 +946,7 @@ router.post('/workflow/coordinate', async (req, res) => {
 });
 
 router.post('/workflow/executions/:id/retry', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const exec = await agentHubService.retryWorkflowExecution({
       executionId: req.params.id,
@@ -686,6 +959,7 @@ router.post('/workflow/executions/:id/retry', async (req, res) => {
 });
 
 router.post('/workflow/executions/:id/cancel', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const exec = await agentHubService.cancelWorkflowExecution({
       executionId: req.params.id,
@@ -699,6 +973,7 @@ router.post('/workflow/executions/:id/cancel', async (req, res) => {
 
 // 3. AI STARTUP MONITORING
 router.get('/monitoring/overview', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     let overview = await agentHubService.getMonitoringOverview();
     if (req.user.role === 'faculty') {
@@ -729,6 +1004,7 @@ router.get('/monitoring/overview', async (req, res) => {
 });
 
 router.get('/monitoring/reports', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const { projectId, healthStatus } = req.query;
     if (req.user.role === 'faculty' && !projectId) {
@@ -755,6 +1031,7 @@ router.get('/monitoring/reports', async (req, res) => {
 });
 
 router.post('/monitoring/evaluate', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const { projectId } = req.body;
     if (!projectId) {
@@ -771,6 +1048,7 @@ router.post('/monitoring/evaluate', async (req, res) => {
 });
 
 router.post('/monitoring/portfolio', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const result = await agentHubService.evaluatePortfolioMonitoring({ actor: req.user });
     res.json({ success: true, message: 'Portfolio-wide monitoring evaluation completed.', data: result });
@@ -780,6 +1058,7 @@ router.post('/monitoring/portfolio', async (req, res) => {
 });
 
 router.post('/monitoring/reports/:id/acknowledge', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const report = await agentHubService.acknowledgeMonitoringAlert({
       reportId: req.params.id,
@@ -793,6 +1072,7 @@ router.post('/monitoring/reports/:id/acknowledge', async (req, res) => {
 });
 
 router.post('/monitoring/reports/:id/intervene', async (req, res) => {
+  if (forbidMentor(req, res)) return;
   try {
     const { interventionId, assignedTo, customTitle } = req.body;
     if (!interventionId) {

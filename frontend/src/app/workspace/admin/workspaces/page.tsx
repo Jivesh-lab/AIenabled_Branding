@@ -191,8 +191,9 @@ export default function WorkspaceOversightPage() {
                     <Link
                       href={ws.path}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-deep text-white text-xs font-semibold hover:bg-brand-hover transition-colors shadow-sm"
+
                     >
-                      Inspect <ArrowRight className="size-3.5" />
+                      Inspect Workspace
                     </Link>
                   </div>
                 </Card>

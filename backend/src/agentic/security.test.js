@@ -161,6 +161,22 @@ test('mentor API: only the addressed mentor sees and answers a request', async (
   assert.strictEqual((await api(`/agentic/mentor/requests/${id}/respond`, w.mentor, { method: 'POST', json: { decision: 'accept' } })).status, 409);
 });
 
+test('mentor profile & workload API: mentor updates interests and capacity, student is refused', async () => {
+  const w = world();
+  assert.strictEqual((await api('/agentic/mentor/profile', w.student)).status, 403);
+  assert.strictEqual((await api('/agentic/mentors/workload', w.student)).status, 403);
+  const put = await api('/agentic/mentor/profile', w.mentor, {
+    method: 'PUT',
+    json: { interests: ['CleanTech', 'AgriTech'], maxMentees: 4, availability: 'available', bio: 'Hands-on IoT mentor' },
+  });
+  assert.strictEqual(put.status, 200);
+  assert.deepStrictEqual(put.body.data.interests, ['CleanTech', 'AgriTech']);
+  assert.strictEqual(put.body.data.maxMentees, 4);
+  const workload = await api('/agentic/mentors/workload', w.coordinator);
+  assert.strictEqual(workload.status, 200);
+  assert.ok(workload.body.data.some((m) => m.id === String(w.mentor._id) && m.interests.includes('CleanTech') && m.freeSlots === 4));
+});
+
 test('notifications: lifecycle notices go to the applicant only - not to every admin, faculty and super admin', async () => {
   const w = world();
   await notifyForEvent({ eventId: 'e1', eventType: 'application.submitted', payload: { applicant_id: String(w.student._id) }, correlationId: 'c' });

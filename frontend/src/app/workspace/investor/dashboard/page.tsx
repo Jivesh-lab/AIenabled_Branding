@@ -136,24 +136,24 @@ export default function InvestorDashboardPage() {
           </div>
         )}
 
-        {error && !loading && (
+        {error && (
           <Card variant="elevated" className="p-8 text-center">
             <AlertCircle className="size-6 text-brand mx-auto mb-3" />
             <p className="text-xs font-semibold text-ink">{error}</p>
           </Card>
         )}
 
-        {!loading && (
+        {!loading && !error && (
           <>
             <SectionDivider label="At a Glance" />
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5">
               <KpiCard label="Approved Startups" value={startupsCount} sub="Active directory listings" icon={Building2} accent="brand" />
-              <KpiCard label="Saved Startups" value={watchlistCount} sub="In your pitch queue" icon={Bookmark} accent="brand-gold" />
-              <KpiCard label="Pending Review Intros" value={pendingIntros} sub="Awaiting admin review" icon={Clock} accent="brand" />
-              <KpiCard label="Forwarded to Founders" value={forwardedIntros} sub="Introductions in flight" icon={Send} accent="brand-cyan" />
+              <KpiCard label="In Pitch Queue" value={watchlistCount} sub="Bookmarked for diligence" icon={Bookmark} accent="brand-gold" />
+              <KpiCard label="Active Intros" value={forwardedIntros} sub={`${forwardedIntros} forwarded to founder`} icon={Send} accent="brand-cyan" />
+              <KpiCard label="Pending Review" value={pendingIntros} sub={`${pendingIntros} awaiting admin`} icon={Clock} accent="brand" />
             </div>
 
-            <SectionDivider label="Deal Flow & Activity" />
+            <SectionDivider label="Introductions & Activity" />
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 space-y-5">
                 <SectionHeading title="Recent Introduction Requests" kicker="Introductions" action={{ label: "Browse Directory", href: "/workspace/investor/opportunities" }} />
@@ -229,6 +229,30 @@ export default function InvestorDashboardPage() {
                     </p>
                     <p className="text-[11px] text-muted-ink mt-0.5">
                       Manage bookmarked companies and add private diligence notes.
+                    </p>
+                  </Link>
+
+                  <Link
+                    href="/workspace/investor/matchmaking"
+                    className="block p-3 rounded-xl border border-line bg-white hover:border-brand/40 transition-all duration-200 group"
+                  >
+                    <p className="text-xs font-bold text-ink flex items-center gap-1.5 group-hover:text-brand transition-colors">
+                      <Sparkles className="size-3.5 text-purple-600 group-hover:text-brand-deep transition-colors" /> AI Matchmaking Desk
+                    </p>
+                    <p className="text-[11px] text-muted-ink mt-0.5">
+                      Calibrate your investment thesis and trigger deterministic AI venture recommendations.
+                    </p>
+                  </Link>
+
+                  <Link
+                    href="/workspace/investor/portfolio"
+                    className="block p-3 rounded-xl border border-line bg-white hover:border-brand/40 transition-all duration-200 group"
+                  >
+                    <p className="text-xs font-bold text-ink flex items-center gap-1.5 group-hover:text-brand transition-colors">
+                      <TrendingUp className="size-3.5 text-emerald-600 group-hover:text-brand-deep transition-colors" /> Portfolio Ventures
+                    </p>
+                    <p className="text-[11px] text-muted-ink mt-0.5">
+                      Track performance, equity holdings, and progress updates for committed startups.
                     </p>
                   </Link>
                 </Card>

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "node --watch-path=src src/server.js",
     "start": "node src/server.js",
+    "seed": "node src/scripts/seedAllUsers.js",
     "seed:all": "node src/scripts/seedAllUsers.js",
     "seed:superadmin": "node src/scripts/seedSuperAdmin.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
@@ -33,6 +34,7 @@
     "mongoose": "^9.10.1",
     "nodemailer": "^10.1.0",
     "otplib": "^13.5.0",
+    "puppeteer-core": "^25.16.0",
     "qrcode": "^1.5.4"
   }
 }

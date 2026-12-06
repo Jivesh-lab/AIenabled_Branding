@@ -231,16 +231,16 @@ export default function ApplicationsReviewPage() {
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === 'Enter') viewDetails(app.id); }}
                 >
-                  <div className="flex justify-between items-start">
+                  <div className="flex justify-between items-start gap-2">
                     <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase mb-2 ${STATUS_STYLE[app.status] ?? "bg-slate-100 text-slate-700"}`}>
                       {app.status.replace(/_/g, " ")}
                     </span>
-                    <span suppressHydrationWarning className="text-[10px] text-slate-400">
+                    <span suppressHydrationWarning className="text-[11px] text-slate-400 tabular-nums">
                       {isMounted && app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : 'Unknown date'}
                     </span>
                   </div>
-                  <h3 className="font-bold text-slate-900 text-sm truncate">{app.startupName}</h3>
-                  <p className="text-xs text-slate-500 truncate">{app.domain} • {app.maturity}</p>
+                  <h3 className="font-semibold text-slate-900 text-[14px] truncate">{app.startupName}</h3>
+                  <p className="text-[12px] text-slate-500 truncate mt-0.5">{app.domain}, {app.maturity}</p>
                 </div>
               ))}
             </div>
