@@ -34,6 +34,7 @@
     "mongoose": "^9.10.1",
     "nodemailer": "^10.1.0",
     "otplib": "^13.5.0",
+    "puppeteer-core": "^25.16.0",
     "qrcode": "^1.5.4"
   }
 }

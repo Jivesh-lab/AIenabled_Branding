@@ -40,13 +40,28 @@ type StartupInfo = {
   stage?: string;
 };
 
+type ProposedTimeSlot =
+  | string
+  | {
+      _id?: string;
+      date?: string;
+      time?: string;
+      timeZone?: string;
+    };
+
+function formatProposedTime(slot: ProposedTimeSlot): string {
+  if (typeof slot === "string") return slot;
+  if (!slot || typeof slot !== "object") return "";
+  return [slot.date, slot.time, slot.timeZone].filter(Boolean).join(" ") || "Proposed slot";
+}
+
 type IntroductionItem = {
   _id: string;
   investorId: InvestorInfo | null;
   startupId: StartupInfo | null;
   type: "expression_of_interest" | "meeting_request";
   message: string;
-  proposedTimes?: string[];
+  proposedTimes?: ProposedTimeSlot[];
   status: "pending_admin_review" | "forwarded_to_founder" | "declined";
   adminNotes?: string | null;
   reviewedBy?: string | null;
@@ -337,8 +352,8 @@ export default function AdminIntroductionsPage() {
                         <p className="text-[11px] font-semibold text-slate-600 mb-1">Proposed Meeting Windows:</p>
                         <div className="flex flex-wrap gap-1.5">
                           {item.proposedTimes.map((time, idx) => (
-                            <span key={idx} className="text-[11px] bg-brand-soft text-brand border border-brand/30 px-2 py-0.5 rounded">
-                              {time}
+                            <span key={typeof time === "object" && time?._id ? time._id : idx} className="text-[11px] bg-brand-soft text-brand border border-brand/30 px-2 py-0.5 rounded">
+                              {formatProposedTime(time)}
                             </span>
                           ))}
                         </div>

@@ -8,6 +8,7 @@ import ApprovalsPanel from "@/components/agentic/ApprovalsPanel";
 import AgentActivityFeed from "@/components/agentic/AgentActivityFeed";
 import AttentionPanel from "@/components/agentic/AttentionPanel";
 import AgentMeetings from "@/components/agentic/AgentMeetings";
+import MentorWorkloadPanel from "@/components/agentic/MentorWorkloadPanel";
 import { friendlyThrown } from "@/lib/friendlyError";
 import { FacultyListSkeleton } from "@/components/shared/loading/facultySkeletons";
 import { Card, KpiCard, SectionHeading, SectionDivider, StatusBadge, ProgressBar } from "@/components/shared/Surface";
@@ -121,6 +122,9 @@ export default function FacultyDashboardPage() {
               <AgentActivityFeed title="Agent activity on your startups" limit={12} />
               <AttentionPanel title="Escalations for your startups" />
             </div>
+            <SectionDivider label="Mentor workload & interests" />
+            <MentorWorkloadPanel />
+
             <SectionDivider label="Meetings" />
             <AgentMeetings title="Meetings the agents arranged" canRecord canManage />
           </div>

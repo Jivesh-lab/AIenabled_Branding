@@ -7,6 +7,7 @@ import AdminPipeline from "@/components/agentic/AdminPipeline";
 import ApprovalsPanel from "@/components/agentic/ApprovalsPanel";
 import AgentActivityFeed from "@/components/agentic/AgentActivityFeed";
 import AttentionPanel from "@/components/agentic/AttentionPanel";
+import MentorWorkloadPanel from "@/components/agentic/MentorWorkloadPanel";
 import { Card, SectionHeading, SectionDivider, StatusBadge } from "@/components/shared/Surface";
 import {
   Users,
@@ -103,6 +104,9 @@ export default function AdminDashboardPage() {
           <AgentActivityFeed title="Agent activity" limit={15} />
           <AttentionPanel title="Needs attention across the centre" />
         </div>
+
+        <SectionDivider label="Mentor workload & interests" />
+        <MentorWorkloadPanel />
 
         <SectionDivider label="People & account management" />
         <details className="group rounded-2xl border border-line bg-white shadow-sm">

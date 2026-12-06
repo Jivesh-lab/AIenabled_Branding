@@ -31,7 +31,22 @@ export default function AiMentorMatchingDashboard() {
   const [startups, setStartups] = useState<any[]>([]);
   const [runs, setRuns] = useState<MentorMatchingRun[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"matching" | "allocations" | "history">("matching");
+  const [activeTab, setActiveTab] = useState<"matching" | "workload" | "allocations" | "history">("matching");
+  const [mentorsWorkload, setMentorsWorkload] = useState<Array<{
+    id: string;
+    name: string;
+    email: string;
+    organization: string;
+    interests: string[];
+    expertise: string[];
+    stages: string[];
+    availability: string;
+    maxMentees: number;
+    activeProjectsCount: number;
+    pendingRequestsCount: number;
+    currentLoad: number;
+    freeSlots: number;
+  }>>([]);
   const [startupSearch, setStartupSearch] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [runningMatch, setRunningMatch] = useState<boolean>(false);
@@ -57,12 +72,16 @@ export default function AiMentorMatchingDashboard() {
     try {
       setLoading(true);
       setError(null);
-      const [startupsData, runsData] = await Promise.all([
+      const [startupsData, runsData, workloadRes] = await Promise.all([
         fetchStartupsForMatching(),
         fetchMentorMatchingRuns(),
+        fetch("/api/backend/agentic/mentors/workload", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       setStartups(startupsData);
       setRuns(runsData);
+      if (workloadRes?.success && Array.isArray(workloadRes.data)) {
+        setMentorsWorkload(workloadRes.data);
+      }
       if (startupsData.length > 0 && !selectedProjectId) {
         setSelectedProjectId(startupsData[0].id);
       }
@@ -235,6 +254,19 @@ export default function AiMentorMatchingDashboard() {
           }`}
         >
           Candidate Allocation Workbench
+        </button>
+        <button
+          onClick={() => setActiveTab("workload")}
+          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+            activeTab === "workload"
+              ? "border-brand text-brand"
+              : "border-transparent text-muted-ink hover:text-ink"
+          }`}
+        >
+          Mentor Workload & Interests
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+            {mentorsWorkload.length}
+          </span>
         </button>
         <button
           onClick={() => setActiveTab("allocations")}
@@ -576,6 +608,70 @@ export default function AiMentorMatchingDashboard() {
               <div className="rounded-xl border border-line bg-white p-12 text-center text-xs text-muted-ink">
                 Select a startup from the directory to review mentor evaluations.
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: MENTOR WORKLOAD & INTERESTS */}
+      {activeTab === "workload" && (
+        <div className="rounded-xl border border-line bg-white p-5 shadow-2xs">
+          <div className="border-b border-line pb-3">
+            <h2 className="text-sm font-bold text-ink">Mentor Workload & Interest Directory (AI Priority Order)</h2>
+            <p className="text-xs text-muted-ink">
+              Mentors are ordered by lowest active project load first. AI appoints matching mentors with fewer allocated projects before busier mentors.
+            </p>
+          </div>
+          <div className="mt-4 divide-y divide-line">
+            {mentorsWorkload.map((m) => (
+              <div key={m.id} className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-ink">{m.name}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        m.availability === "unavailable"
+                          ? "bg-slate-100 text-slate-600"
+                          : m.freeSlots === 0
+                          ? "bg-amber-50 text-amber-800 border border-amber-200"
+                          : "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      }`}
+                    >
+                      {m.availability === "unavailable"
+                        ? "Unavailable"
+                        : m.freeSlots === 0
+                        ? "At Capacity"
+                        : `${m.freeSlots} Slot(s) Free`}
+                    </span>
+                    {m.organization && <span className="text-[11px] text-muted-ink">{m.organization}</span>}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {m.interests.map((tag) => (
+                      <span key={`int-${tag}`} className="rounded bg-brand-cyan-soft px-2 py-0.5 text-[10px] font-semibold text-brand-cyan-ink">
+                        Interest: {tag}
+                      </span>
+                    ))}
+                    {m.expertise.map((tag) => (
+                      <span key={`exp-${tag}`} className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-4 text-xs tabular-nums">
+                  <div className="text-right">
+                    <div className="font-bold text-ink">{m.activeProjectsCount} / {m.maxMentees}</div>
+                    <div className="text-[10px] text-muted-ink">Active Projects</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-brand">{m.pendingRequestsCount}</div>
+                    <div className="text-[10px] text-muted-ink">Pending AI</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {mentorsWorkload.length === 0 && (
+              <div className="py-8 text-center text-xs text-muted-ink">No active mentor profiles found.</div>
             )}
           </div>
         </div>

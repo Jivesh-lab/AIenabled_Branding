@@ -21,7 +21,7 @@ const scheduler = require('./scheduler');
 
 const rows = (Model) => h.mem.store(Model);
 const user = (u) => ({ id: String(u._id), role: u.role, name: u.name });
-const T0 = new Date('2026-11-02T09:00:00Z');
+const T0 = new Date(Date.now() + h.days(1));
 const at = (ms) => new Date(T0.getTime() + ms);
 let n = 0;
 

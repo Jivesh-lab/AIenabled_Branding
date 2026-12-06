@@ -27,11 +27,13 @@ function words(value) {
 
 /**
  * Score each mentor 0-100 from three explainable parts: how much of the startup's field their
- * expertise covers (up to 60), whether they work with this stage (10), and free capacity (30).
+ * interests and expertise cover (up to 45), free workload capacity (up to 45), and stage fit (10).
+ * Among eligible mentors whose interests/expertise match the startup, the mentor with fewer
+ * allocated projects is appointed first so workload stays balanced across the centre.
  * Mentors at capacity or marked unavailable are excluded and the reason is kept as evidence.
  */
 function rankMentors({ project, mentors, loads = {}, excludeIds = [], cfg = getConfig().mentor }) {
-  const wanted = new Set([...words(project.domain), ...words(project.description), ...words(project.title)]);
+  const wanted = new Set([...words(project.domain), ...words(project.description), ...words(project.title), ...words(project.tags || [])]);
   const stage = String(project.stage || '').toLowerCase();
   const ranked = [];
   const excluded = [];
@@ -41,39 +43,62 @@ function rankMentors({ project, mentors, loads = {}, excludeIds = [], cfg = getC
     const name = cleanName(mentor.name);
     if (excludeIds.map(String).includes(id)) { excluded.push({ mentorUserId: id, name, reason: 'Already asked for this startup' }); continue; }
     if (profile.availability === 'unavailable') { excluded.push({ mentorUserId: id, name, reason: 'Marked unavailable' }); continue; }
-    const capacity = Number(profile.maxMentees ?? profile.capacity ?? cfg.defaultCapacity);
+    const capacity = Math.max(1, Number(profile.maxMentees ?? profile.capacity ?? cfg.defaultCapacity));
     const load = loads[id] || 0;
     const free = capacity - load;
-    if (free <= 0) { excluded.push({ mentorUserId: id, name, reason: `At capacity (${load}/${capacity} startups)` }); continue; }
+    if (free <= 0) { excluded.push({ mentorUserId: id, name, reason: `At capacity (${load}/${capacity} projects)` }); continue; }
 
-    const expertise = [...(profile.expertise || []), ...(profile.domains || []), ...(profile.sectors || [])];
-    const have = new Set(words(expertise));
+    const interests = [...(profile.interests || []), ...(profile.areasOfInterest || []), ...(profile.focusAreas || [])];
+    const expertise = [...(profile.expertise || []), ...(profile.domains || []), ...(profile.sectors || []), ...(profile.skills || [])];
+    const interestWords = new Set(words(interests));
+    const expertiseWords = new Set(words(expertise));
+    const have = new Set([...interestWords, ...expertiseWords]);
     const overlap = [...wanted].filter((w) => have.has(w));
+    const matchedInterests = [...wanted].filter((w) => interestWords.has(w));
     const coverage = wanted.size ? Math.min(1, overlap.length / Math.min(wanted.size, 4)) : 0;
-    const expertisePoints = Math.round(coverage * 60);
+    const expertisePoints = Math.round(coverage * 45);
     const stagePoints = (profile.stages || []).some((s) => String(s).toLowerCase() === stage) ? 10 : 0;
-    const capacityPoints = Math.round(Math.min(1, free / capacity) * 30);
+    const capacityPoints = Math.round(Math.min(1, free / capacity) * 45);
     const score = expertisePoints + stagePoints + capacityPoints;
     const reasons = [];
-    if (overlap.length) reasons.push(`Expertise overlaps with this startup: ${overlap.slice(0, 4).join(', ')}`);
-    else reasons.push('No direct expertise overlap recorded in the mentor profile');
+    if (matchedInterests.length) reasons.push(`Matches mentor interest(s): ${matchedInterests.slice(0, 4).join(', ')}`);
+    else if (overlap.length) reasons.push(`Expertise overlaps with this startup: ${overlap.slice(0, 4).join(', ')}`);
+    else reasons.push('No direct interest or expertise overlap recorded in the mentor profile');
     if (stagePoints) reasons.push(`Works with ${project.stage}-stage startups`);
-    reasons.push(`${free} of ${capacity} mentoring slot(s) free`);
-    ranked.push({ mentorUserId: id, name, email: mentor.email, score, breakdown: { expertise: expertisePoints, stage: stagePoints, capacity: capacityPoints }, reasons, capacity, load });
+    reasons.push(`Workload balance: ${load}/${capacity} project(s) allocated (${free} slot(s) free)`);
+    ranked.push({
+      mentorUserId: id,
+      name,
+      email: mentor.email,
+      score,
+      breakdown: { expertise: expertisePoints, stage: stagePoints, capacity: capacityPoints },
+      reasons,
+      capacity,
+      load,
+      matchedInterests,
+      interests,
+    });
   }
-  ranked.sort((a, b) => b.score - a.score || a.load - b.load || a.name.localeCompare(b.name));
+  // Prefer least-loaded eligible mentors first so mentors with fewer allocated projects are appointed before busier ones.
+  ranked.sort((a, b) => a.load - b.load || b.score - a.score || a.name.localeCompare(b.name));
   const eligible = (c) => c.score >= cfg.minScore && c.breakdown.expertise > 0; // free capacity alone never makes a mentor a match
   return { candidates: ranked.filter(eligible).slice(0, cfg.maxCandidates), belowThreshold: ranked.filter((c) => !eligible(c)), excluded };
 }
 
-/** Current mentoring load per mentor: confirmed startups plus mentors who accepted and await confirmation. */
+/** Current mentoring load per mentor: confirmed startups plus active pending/accepted requests awaiting confirmation. */
 async function mentorLoads(excludeProjectId) {
   const confirmed = await FacultyProject.find({ mentorUserId: { $ne: null } }).select('id mentorUserId').lean();
-  const reserved = await MentorRequest.find({ status: 'accepted' }).select('projectId mentorUserId').lean();
+  const reserved = await MentorRequest.find({ status: { $in: ['accepted', 'pending'] } }).select('projectId mentorUserId').lean();
   const loads = {};
   confirmed.filter((p) => p.id !== excludeProjectId).forEach((p) => { loads[String(p.mentorUserId)] = (loads[String(p.mentorUserId)] || 0) + 1; });
   const confirmedProjects = new Set(confirmed.map((p) => p.id));
-  reserved.filter((r) => r.projectId !== excludeProjectId && !confirmedProjects.has(r.projectId)).forEach((r) => { loads[String(r.mentorUserId)] = (loads[String(r.mentorUserId)] || 0) + 1; });
+  const countedPairs = new Set(confirmed.map((p) => `${p.id}:${p.mentorUserId}`));
+  reserved
+    .filter((r) => r.projectId !== excludeProjectId && !confirmedProjects.has(r.projectId) && !countedPairs.has(`${r.projectId}:${r.mentorUserId}`))
+    .forEach((r) => {
+      countedPairs.add(`${r.projectId}:${r.mentorUserId}`);
+      loads[String(r.mentorUserId)] = (loads[String(r.mentorUserId)] || 0) + 1;
+    });
   return loads;
 }
 
@@ -307,7 +332,7 @@ approvals.registerApprovalHandler('mentor_allocation', {
     const ctx = makeCtx(AGENT, { trigger: { type: 'user', ref: String(user.id) }, projectId, applicationId: approval.applicationId, correlationId: approval.correlationId });
     await runAction({
       agent: AGENT, action: 'mentor.confirm_allocation', tool: 'confirm_allocation', trigger: ctx.trigger, correlationId: ctx.correlationId, projectId, applicationId: approval.applicationId, approvalId: approval._id,
-      audience: { userIds: [mentorUserId, project?.ownerUserId].filter(Boolean), roles: ['faculty', 'admin'] }, idempotencyKey: `allocation:${projectId}:${mentorUserId}`, inputSummary: `${mentorName} -> ${project?.title}`,
+      audience: { userIds: [mentorUserId, project?.ownerUserId].filter(Boolean), roles: ['faculty', 'admin'] }, idempotencyKey: `allocation:${projectId}:${mentorUserId}:${String(approval._id || approval.jobId || 'once')}`, inputSummary: `${mentorName} -> ${project?.title}`,
       summary: `${user.name || 'The coordinator'} confirmed ${mentorName} as mentor of ${project?.title || projectId}.`,
       exec: async () => {
         await FacultyProject.updateOne({ id: projectId }, { $set: { allocatedMentorName: mentorName, mentorUserId } });

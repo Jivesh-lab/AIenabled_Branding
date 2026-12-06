@@ -47,6 +47,23 @@ test('ranking: real mentors are scored on expertise, stage and capacity; full or
   assert.strictEqual(out.candidates[0].name, 'Dr A', 'display names come from the account, without role suffixes');
 });
 
+test('workload & interests: least-loaded mentor with matching interests is appointed before busier mentors', async () => {
+  const busyMentor = h.person('mentor', 'Dr Busy', { profile: { interests: ['AgriTech', 'IoT'], expertise: ['AgriTech', 'IoT'], maxMentees: 3, stages: ['Prototype'] } });
+  const idleInterestedMentor = h.person('mentor', 'Dr Idle', { profile: { interests: ['AgriTech'], maxMentees: 3 } });
+  h.mem.seed(models.FacultyProject, { id: 'p-old-1', title: 'Old 1', domain: 'AgriTech', leadStudent: 'S1', mentorUserId: String(busyMentor._id) });
+  h.mem.seed(models.FacultyProject, { id: 'p-old-2', title: 'Old 2', domain: 'AgriTech', leadStudent: 'S2', mentorUserId: String(busyMentor._id) });
+
+  await approvedStartup();
+  const newProject = rows(models.FacultyProject).find((p) => p.applicationId);
+  await jobs.runDueJobs({ now: T0 });
+  const requests = rows(models.MentorRequest);
+  assert.strictEqual(requests.length, 1);
+  assert.strictEqual(requests[0].mentorUserId, String(idleInterestedMentor._id), 'idle mentor matching by interest is asked before busy mentor');
+  assert.ok(requests[0].reasons.some((r) => /Matches mentor interest/i.test(r)));
+  assert.ok(requests[0].reasons.some((r) => /0\/3 project/i.test(r)));
+  assert.strictEqual(newProject.mentorUserId ?? null, null);
+});
+
 test('mentor matching: approval starts it, a decline moves to the next mentor, an acceptance becomes ONE proposal for the coordinator', async () => {
   const mentorA = h.person('mentor', 'Dr Anil Rao', mentorProfile(['AgriTech', 'IoT']));
   const mentorB = h.person('mentor', 'Dr Bina Shah', mentorProfile(['AgriTech']));
