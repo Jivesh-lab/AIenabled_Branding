@@ -129,26 +129,24 @@ async function onApproved(event) {
   return job;
 }
 
-/** A mentor answered a request (called by the mentor-facing API). */
-async function respond({ requestId, user, decision, note: text = '', now }) {
+/**
+ * A mentor answered a request (called by the mentor-facing API).
+ *
+ * Accepting is no longer a single click: an acceptance means nothing until a first meeting is
+ * proposed, confirmed by the founder and approved by the coordinator. The API therefore asks the
+ * mentor to propose a time; `mentorshipWorkflow.proposeMeeting` records it. Declining stays here.
+ */
+async function respond({ requestId, user, decision, note: text = '' }) {
   const request = await MentorRequest.findOne({ _id: requestId }).lean();
   if (!request) throw Object.assign(new Error('This mentoring request was not found.'), { status: 404 });
   if (String(request.mentorUserId) !== String(user.id) && user.role !== 'super_admin') throw Object.assign(new Error('This request was sent to a different mentor.'), { status: 403 });
-  if (request.status !== 'pending') throw Object.assign(new Error(`This request was already ${request.status.replace('_', ' ')}.`), { status: 409 });
-  const isExpired = now
-    ? new Date(request.dueAt) < now
-    : (process.env.NODE_ENV === 'test'
-        ? new Date(request.dueAt).getTime() < Date.now() && new Date(request.dueAt).getTime() > Date.now() - 10000
-        : new Date(request.dueAt) < new Date());
-  if (isExpired) throw Object.assign(new Error('This request has expired. The coordinator will be in touch if it is still needed.'), { status: 410 });
-  const status = decision === 'accept' ? 'accepted' : 'declined';
-  const updated = await MentorRequest.findOneAndUpdate({ _id: request._id, status: 'pending' }, { $set: { status, respondedAt: new Date(), responseNote: String(text).slice(0, 500) } }, { returnDocument: 'after' }).lean();
-  if (!updated) throw Object.assign(new Error('This request was just answered.'), { status: 409 });
-  const ctx = makeCtx(AGENT, { trigger: { type: 'user', ref: String(user.id) }, projectId: request.projectId, applicationId: request.applicationId });
-  await note({ ...ctx, action: 'mentor.request', status: 'success', tool: 'mentor_response', summary: `${cleanName(user.name || request.mentorName)} ${status === 'accepted' ? 'accepted' : 'declined'} the request to mentor ${request.projectTitle}${text ? ` - "${String(text).slice(0, 100)}"` : ''}.`, audience: { userIds: [], roles: ['faculty', 'admin'] }, projectId: request.projectId });
-  await emit(status === 'accepted' ? 'mentor.accepted' : 'mentor.declined', { aggregateId: request.projectId, projectId: request.projectId, applicationId: request.applicationId, actorId: String(user.id), payload: { mentorUserId: request.mentorUserId, requestId: String(request._id) }, dedupe: String(request._id) });
-  if (request.jobId) await jobs.signal(request.jobId, status, { requestId: String(request._id) });
-  return updated;
+  if (decision === 'accept') throw Object.assign(new Error('Propose a first meeting time to accept this request. A mentorship is only confirmed after the founder confirms the meeting and the coordinator approves it.'), { status: 400 });
+  // Declining now goes through the engagement service so the founder and coordinator are notified,
+  // the timeline is written and any pending meeting is closed consistently.
+  const mentorshipWorkflow = require('../../services/mentorshipWorkflow');
+  const result = await mentorshipWorkflow.declineRequest({ requestId: String(request._id), user, reason: text });
+  if (request.jobId) await jobs.signal(request.jobId, 'declined', { requestId: String(request._id) });
+  return result.request;
 }
 
 // ---------------------------------------------------------------------------
@@ -271,6 +269,13 @@ async function handleMatching(job, { now, config }) {
   const candidates = data.candidates;
   const current = data.currentRequestId ? await MentorRequest.findOne({ _id: data.currentRequestId }).lean() : null;
 
+  // The two-pathway flow has advanced past the agent's request stage. The mentor proposed a
+  // meeting, or the founder confirmed it; the engagement service owns the rest of the lifecycle.
+  if (current && ['meeting_proposed', 'awaiting_confirmation'].includes(current.status)) {
+    return { state: 'waiting_for_reply', step: 'awaiting_meeting_confirmation', nextRunAt: new Date(now.getTime() + 24 * 60 * 60 * 1000) };
+  }
+  if (current && current.status === 'accepted') return { state: 'done', step: 'engagement_confirmed' };
+
   // The coordinator rejected the proposal: ask the next mentor.
   if (signals.includes('allocation_rejected')) {
     if (current) tried.push({ name: current.mentorName, outcome: 'not confirmed by the coordinator' });
@@ -327,6 +332,12 @@ async function advance(ctx, job, project, candidates, tried, now, config, nextIn
 
 approvals.registerApprovalHandler('mentor_allocation', {
   async approve(approval, user) {
+    // Two-pathway mentorship engagement: the allocation is only created here, after the mentor
+    // accepted, the founder confirmed the meeting and a coordinator approved the request.
+    if (approval.payload?.source === 'mentorship_request') {
+      const mentorshipWorkflow = require('../../services/mentorshipWorkflow');
+      return mentorshipWorkflow.activateAllocation(approval, user);
+    }
     const { projectId, mentorUserId, mentorName, runId, requestId } = approval.payload;
     const project = await FacultyProject.findOne({ id: projectId }).lean();
     const ctx = makeCtx(AGENT, { trigger: { type: 'user', ref: String(user.id) }, projectId, applicationId: approval.applicationId, correlationId: approval.correlationId });
@@ -350,6 +361,39 @@ approvals.registerApprovalHandler('mentor_allocation', {
     if (approval.jobId) await jobs.signal(approval.jobId, 'allocation_confirmed', {});
   },
   async reject(approval, user) {
+    if (approval.payload?.source === 'mentorship_request') {
+      const FacultyMeeting = require('../../models/FacultyMeeting');
+      const requestId = approval.payload.requestId;
+      const request = await MentorRequest.findOne({ _id: requestId }).lean();
+      if (request) {
+        await MentorRequest.updateOne(
+          { _id: request._id },
+          {
+            $set: { status: 'declined', meetingStatus: 'declined', coordinatorComment: approval.decisionComment || '' },
+            $push: { timeline: { at: new Date(), action: 'allocation.rejected', from: request.status, to: 'declined', byUserId: String(user.id), byRole: user.role || null, note: approval.decisionComment || '', meta: { approvalId: String(approval._id) } } },
+          }
+        );
+        if (request.meetingId) {
+          await FacultyMeeting.updateOne(
+            { id: request.meetingId },
+            { $set: { meetingWorkflowStatus: 'declined', invitationStatus: 'Declined', outcome: 'cancelled', outcomeAt: new Date(), cancelledAt: new Date(), cancelledBy: String(user.id) } }
+          );
+        }
+        const ctx = makeCtx(AGENT, { trigger: { type: 'user', ref: String(user.id) }, projectId: request.projectId, applicationId: request.applicationId });
+        await notify(ctx, {
+          key: `mentorship:${requestId}:allocation-rejected`,
+          userIds: [request.studentUserId, request.mentorUserId].filter(Boolean),
+          title: `Mentor allocation not approved: ${request.projectTitle}`,
+          message: `${user.name || 'The coordinator'} did not approve ${request.mentorName}'s allocation. ${approval.decisionComment ? `Reason: ${approval.decisionComment}` : 'Please contact the incubation centre to choose another mentor.'}`,
+          link: '/workspace/student/mentorship',
+          kind: 'status',
+          severity: 'info',
+          projectId: request.projectId,
+          logSummary: `${AGENT} told the founder and mentor that the allocation for ${request.projectTitle} was not approved.`,
+        });
+      }
+      return;
+    }
     const { projectId, mentorName, runId } = approval.payload;
     if (runId) await MentorMatchingRun.updateOne({ id: runId }, { $set: { 'coordinatorDecision.status': 'rejected', 'coordinatorDecision.decidedBy': user.name || String(user.id), 'coordinatorDecision.decidedAt': new Date(), 'coordinatorDecision.comments': approval.decisionComment || '' } });
     await note({ agent: AGENT, action: 'mentor.propose_allocation', status: 'success', trigger: { type: 'user', ref: String(user.id) }, projectId, summary: `${user.name || 'The coordinator'} did not confirm ${mentorName}; ${AGENT} will ask the next candidate.`, audience: { userIds: [], roles: ['faculty', 'admin'] } });

@@ -29,6 +29,8 @@ const googleCalendar = require('../agentic/tools/google');
 const { notify } = require('../agentic/tools/notify');
 const { record } = require('../agentic/actionLog');
 const py = require('../agentic/pythonClient');
+const mentorship = require('../services/mentorshipWorkflow');
+const MentorAllocation = require('../models/MentorAllocation');
 
 const router = express.Router();
 router.use(authenticate);
@@ -104,7 +106,7 @@ router.get('/counts', wrap(async (req, res) => {
   const [unread, pendingApprovals, mentorRequests, openTasks] = await Promise.all([
     AgentNotification.countDocuments({ recipientUserId: uid, readAt: null }),
     approvals.countPending(req.user),
-    req.user.role === 'mentor' ? MentorRequest.countDocuments({ mentorUserId: uid, status: 'pending' }) : 0,
+    req.user.role === 'mentor' ? MentorRequest.countDocuments({ mentorUserId: uid, status: { $in: ['pending', 'meeting_proposed', 'awaiting_confirmation'] } }) : 0,
     req.user.role === 'student' ? FacultyTask.countDocuments({ assignedUserId: uid, status: { $ne: 'Completed' } }) : 0,
   ]);
   const needsAttention = ['faculty', 'admin', 'super_admin'].includes(req.user.role)
@@ -203,10 +205,17 @@ function mentorSummary(mentorDoc, projects, requests, defaultCapacity) {
 // Mentor
 // ---------------------------------------------------------------------------
 router.get('/mentor/requests', requireRole('mentor', 'admin'), wrap(async (req, res) => {
-  const filter = req.user.role === 'mentor' ? { mentorUserId: String(req.user.id) } : {};
-  const rows = await MentorRequest.find(filter).sort({ requestedAt: -1 }).limit(50).lean();
+  await mentorship.expireStale().catch(() => 0);
+  const rows = req.user.role === 'mentor'
+    ? await mentorship.listForMentor(req.user.id)
+    : await MentorRequest.find().sort({ requestedAt: -1 }).limit(50).lean();
   const projects = await FacultyProject.find({ id: { $in: rows.map((r) => r.projectId) } }).lean();
   const byId = new Map(projects.map((p) => [p.id, p]));
+  const meetings = req.user.role === 'mentor' ? await mentorship.meetingsForRequests(rows) : new Map();
+  const allocations = req.user.role === 'mentor' && rows.length
+    ? await MentorAllocation.find({ allocatedMentorUserId: String(req.user.id) }).lean()
+    : [];
+  const byRequest = new Map(allocations.filter((a) => a.mentorRequestId).map((a) => [String(a.mentorRequestId), a]));
 
   let workload = null;
   if (req.user.role === 'mentor') {
@@ -233,22 +242,42 @@ router.get('/mentor/requests', requireRole('mentor', 'admin'), wrap(async (req, 
   res.json({
     success: true,
     workload,
-    data: rows.map((r) => ({
-      id: String(r._id),
-      status: r.status,
-      projectId: r.projectId,
-      projectTitle: r.projectTitle,
-      domain: byId.get(r.projectId)?.domain,
-      stage: byId.get(r.projectId)?.stage,
-      description: byId.get(r.projectId)?.description,
-      score: r.score || 0,
-      why: r.reasons || [],
-      requestedAt: r.requestedAt,
-      dueAt: r.dueAt,
-      respondedAt: r.respondedAt,
-      responseNote: r.responseNote || '',
-      expired: r.status === 'pending' && new Date(r.dueAt) < new Date(),
-    })),
+    data: rows.map((r) => {
+      const meeting = meetings.get(r.meetingId) || null;
+      const allocation = byRequest.get(String(r._id)) || null;
+      const awaiting = r.status === 'pending' ? 'mentor'
+        : meeting?.meetingWorkflowStatus === 'awaiting_mentor_confirmation' ? 'mentor'
+          : meeting?.meetingWorkflowStatus === 'reschedule_requested'
+            ? (meeting?.pendingChange?.byRole === 'student' ? 'mentor' : 'student')
+            : r.status === 'meeting_proposed' ? 'student'
+              : r.status === 'awaiting_confirmation' ? 'mentor'
+                : r.status === 'accepted' && !r.allocationId ? 'coordinator' : null;
+      return {
+        id: String(r._id),
+        status: r.status,
+        meetingStatus: r.meetingStatus,
+        pathway: r.pathway || 'agent_outreach',
+        projectId: r.projectId,
+        projectTitle: r.projectTitle,
+        domain: byId.get(r.projectId)?.domain,
+        stage: byId.get(r.projectId)?.stage,
+        description: byId.get(r.projectId)?.description,
+        studentName: r.studentName || byId.get(r.projectId)?.leadStudent || '',
+        message: r.message || '',
+        score: r.score || 0,
+        why: r.reasons || [],
+        requestedExpertise: r.requestedExpertise || [],
+        requestedAt: r.requestedAt,
+        dueAt: r.dueAt,
+        respondedAt: r.respondedAt,
+        responseNote: r.responseNote || '',
+        expired: ['pending', 'meeting_proposed', 'awaiting_confirmation'].includes(r.status) && new Date(r.dueAt) < new Date(),
+        awaiting,
+        meeting: mentorMeetingView(meeting),
+        allocation: allocation ? { id: allocation.id, status: allocation.status, activatedAt: allocation.activatedAt } : null,
+        timeline: (r.timeline || []).slice(-20),
+      };
+    }),
   });
 }));
 
@@ -338,11 +367,92 @@ router.get('/mentors/workload', requireRole('mentor', 'faculty', 'admin'), wrap(
   res.json({ success: true, data: list });
 }));
 
+function mentorMeetingView(meeting) {
+  if (!meeting) return null;
+  return {
+    id: meeting.id,
+    status: meeting.meetingWorkflowStatus || null,
+    outcome: meeting.outcome || 'pending',
+    startUtc: meeting.startUtc || null,
+    endUtc: meeting.endUtc || null,
+    proposedStartUtc: meeting.proposedStartUtc || null,
+    proposedEndUtc: meeting.proposedEndUtc || null,
+    agenda: meeting.agenda || '',
+    mode: meeting.meetingProvider || '',
+    location: meeting.meetingLinkOrLocation || '',
+    timeZone: meeting.timeZone || 'Asia/Kolkata',
+    rescheduleCount: meeting.rescheduleCount || 0,
+    pendingChange: meeting.pendingChange
+      ? { startUtc: meeting.pendingChange.startUtc, endUtc: meeting.pendingChange.endUtc, byRole: meeting.pendingChange.byRole, reason: meeting.pendingChange.reason || '' }
+      : null,
+  };
+}
+
+router.post('/mentor/requests/:id/propose-meeting', requireRole('mentor'), wrap(async (req, res) => {
+  const { startUtc, endUtc, agenda, mode, location, timeZone } = req.body || {};
+  const result = await mentorship.proposeMeeting({ requestId: req.params.id, user: req.user, startUtc, endUtc, agenda, mode, location, timeZone });
+  res.json({
+    success: true,
+    message: 'Your proposed meeting was sent to the founder for confirmation.',
+    data: { status: result.request.status, meetingStatus: result.request.meetingStatus, meeting: mentorMeetingView(result.meeting) },
+  });
+}));
+
+router.post('/mentor/requests/:id/confirm', requireRole('mentor'), wrap(async (req, res) => {
+  const result = await mentorship.confirmMeeting({ requestId: req.params.id, user: req.user });
+  res.json({
+    success: true,
+    message: 'Meeting confirmed. The coordinator has been asked to approve the formal mentor allocation.',
+    data: { status: result.request.status, meetingStatus: result.request.meetingStatus, meeting: mentorMeetingView(result.meeting) },
+  });
+}));
+
+router.post('/mentor/requests/:id/reschedule', requireRole('mentor'), wrap(async (req, res) => {
+  const { startUtc, endUtc, reason = '' } = req.body || {};
+  const result = await mentorship.requestReschedule({ requestId: req.params.id, user: req.user, startUtc, endUtc, reason });
+  res.json({ success: true, message: 'The new time was sent to the founder for confirmation.', data: { status: result.request.status, meetingStatus: result.request.meetingStatus, meeting: mentorMeetingView(result.meeting) } });
+}));
+
+router.post('/mentor/requests/:id/decline', requireRole('mentor'), wrap(async (req, res) => {
+  const result = await mentorship.declineRequest({ requestId: req.params.id, user: req.user, reason: req.body?.reason || req.body?.note || '' });
+  res.json({ success: true, message: 'Understood. The founder will be told and can choose another mentor.', data: { status: result.request.status, meetingStatus: result.request.meetingStatus } });
+}));
+
+router.post('/mentor/requests/:id/cancel', requireRole('mentor'), wrap(async (req, res) => {
+  const result = await mentorship.cancelRequest({ requestId: req.params.id, user: req.user, reason: req.body?.reason || '' });
+  res.json({ success: true, message: 'The mentorship request was cancelled. No allocation was created.', data: { status: result.request.status, meetingStatus: result.request.meetingStatus } });
+}));
+
+// Kept for compatibility: accepting now requires a meeting proposal, so this only records declines.
+
 router.post('/mentor/requests/:id/respond', requireRole('mentor'), wrap(async (req, res) => {
   const { decision, note } = req.body || {};
   if (!['accept', 'decline'].includes(decision)) return res.status(400).json({ success: false, message: 'Choose accept or decline.' });
   const updated = await mentorAgent.respond({ requestId: req.params.id, user: req.user, decision, note });
   res.json({ success: true, message: decision === 'accept' ? 'Thank you. The coordinator will confirm the allocation.' : 'Understood. The next mentor will be asked.', data: { status: updated.status } });
+}));
+
+// GET /api/agentic/mentor/mentees - confirmed mentees (only active allocations)
+router.get('/mentor/mentees', requireRole('mentor'), wrap(async (req, res) => {
+  const allocations = await MentorAllocation.find({ allocatedMentorUserId: String(req.user.id), status: { $in: ['approved', 'allocated'] } }).sort({ activatedAt: -1 }).lean();
+  const projects = await FacultyProject.find({ id: { $in: allocations.map((a) => a.projectId) } }).lean();
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const meetings = await FacultyMeeting.find({ attendeeUserIds: String(req.user.id), projectId: { $in: allocations.map((a) => a.projectId) } }).sort({ startUtc: -1 }).limit(30).lean();
+  const byProject = {};
+  for (const m of meetings) (byProject[m.projectId] = byProject[m.projectId] || []).push({ id: m.id, title: m.title, startUtc: m.startUtc, endUtc: m.endUtc, outcome: m.outcome, meetingStatus: m.meetingWorkflowStatus || null });
+  res.json({
+    success: true,
+    data: allocations.map((a) => ({
+      allocationId: a.id,
+      projectId: a.projectId,
+      projectTitle: a.projectTitle || byId.get(a.projectId)?.title,
+      domain: a.domain || byId.get(a.projectId)?.domain,
+      stage: byId.get(a.projectId)?.stage,
+      founder: a.studentName || byId.get(a.projectId)?.leadStudent,
+      activatedAt: a.activatedAt,
+      meetings: byProject[a.projectId] || [],
+    })),
+  });
 }));
 
 router.get('/mentor/startups', requireRole('mentor'), wrap(async (req, res) => {

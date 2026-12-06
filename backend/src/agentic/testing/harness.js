@@ -17,6 +17,7 @@ const models = {
   FacultyMeeting: require('../../models/FacultyMeeting'),
   StartupProfile: require('../../models/StartupProfile'),
   MentorAllocation: require('../../models/MentorAllocation'),
+  MeetingSlotLock: require('../../models/MeetingSlotLock'),
   MentorMatchingRun: require('../../models/MentorMatchingRun'),
   MentorRequest: require('../../models/MentorRequest'),
   AgentJob: require('../../models/AgentJob'),

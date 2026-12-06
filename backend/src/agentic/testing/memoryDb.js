@@ -221,6 +221,7 @@ function install(models, { readOnly = [] } = {}) {
           obj._id = nextId();
           obj.createdAt = new Date();
           applyUpdate(obj, update, true);
+          if (violatesUnique(Model, store, obj)) throw duplicateError(Model);
           store.push(obj);
           return clone(obj);
         }

@@ -46,6 +46,7 @@ async function tick({ now = new Date(), log = console, force = false } = {}) {
         monitoring: await monitoringAgent.sweep({ now }),
         investor: await investorAgent.sweep({ now }),
         approvals: (await approvals.retryFailedExecutions()).length,
+        mentorshipExpired: await require('../services/mentorshipWorkflow').expireStale({ now }).catch(() => 0),
       };
       await heartbeat({ lastSweepAt: now });
     }

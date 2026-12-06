@@ -6,6 +6,7 @@ import PageContainer from "@/components/shared/PageContainer";
 import { FacultyTabContentSkeleton } from "@/components/shared/loading/facultySkeletons";
 import { Card, KpiCard, SectionDivider, StatusBadge, ProgressBar } from "@/components/shared/Surface";
 import { toast } from "sonner";
+import type { StatusTone } from "@/types/status";
 import {
   IncubationProject,
   MentorAllocationRequest,
@@ -41,6 +42,48 @@ import {
   Lock,
   ArrowRight
 } from "lucide-react";
+import Link from "next/link";
+import { MEETING_LABEL, PATHWAY_LABEL, REQUEST_LABEL, formatLocal, type MentorshipMetrics } from "@/lib/mentorship";
+
+interface MentorEngagement {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  pathway: string;
+  status: string;
+  meetingStatus: string;
+  mentor: { id: string; name: string };
+  student: { id: string | null; name: string };
+  requestedAt: string;
+  dueAt: string;
+  awaiting: string | null;
+  meeting: {
+    id: string;
+    status: string | null;
+    startUtc: string | null;
+    endUtc: string | null;
+    proposedStartUtc: string | null;
+    proposedEndUtc: string | null;
+    pendingChange?: { startUtc: string; endUtc: string; byRole: string; reason?: string } | null;
+  } | null;
+  allocation: { id: string; status: string; mentorName?: string | null; activatedAt?: string | null } | null;
+  approval: { id: string; status: string; decidedAt?: string | null; comment?: string } | null;
+}
+
+function engagementBadge(item: MentorEngagement): { label: string; tone: StatusTone } {
+  if (item.allocation) return { label: "Active allocation", tone: "success" };
+  if (item.status === "accepted") return { label: "Awaiting your approval", tone: "attention" };
+  const meeting = item.meeting?.status ? MEETING_LABEL[item.meeting.status] : null;
+  if (meeting && ["awaiting_student_confirmation", "awaiting_mentor_confirmation", "reschedule_requested", "meeting_confirmed"].includes(item.meeting?.status || "")) return meeting;
+  return REQUEST_LABEL[item.status] || { label: item.status.replace(/_/g, " "), tone: "neutral" };
+}
+
+const AWAITING_LABEL: Record<string, string> = {
+  mentor: "Mentor",
+  student: "Founder",
+  coordinator: "Coordinator (you)",
+  "both parties": "Both parties",
+};
 
 export default function FacultyCoordinatorPage() {
   const { data: session } = useSession();
@@ -56,7 +99,7 @@ export default function FacultyCoordinatorPage() {
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
-  const [activeTab, setActiveTab] = useState<"governance" | "mentors" | "volunteers" | "reviews" | "audit">("governance");
+  const [activeTab, setActiveTab] = useState<"governance" | "mentors" | "engagements" | "volunteers" | "reviews" | "audit">("governance");
 
   // Modals
   const [selectedProject, setSelectedProject] = useState<IncubationProject | null>(null);
@@ -85,6 +128,35 @@ export default function FacultyCoordinatorPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setVolunteers(Array.isArray(j?.data) ? j.data : []))
       .catch(() => setVolunteers([]));
+  }, []);
+
+  // Two-pathway mentorship engagements for the coordinator's own startups.
+  const [engagements, setEngagements] = useState<MentorEngagement[]>([]);
+  const [engagementMetrics, setEngagementMetrics] = useState<MentorshipMetrics | null>(null);
+  const [engagementsLoading, setEngagementsLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    async function loadEngagements() {
+      try {
+        const [rowsRes, metricsRes] = await Promise.all([
+          fetch("/api/backend/faculty/mentor-requests", { cache: "no-store" }),
+          fetch("/api/backend/faculty/mentor-workflow/metrics", { cache: "no-store" }),
+        ]);
+        const rows = rowsRes.ok ? await rowsRes.json() : null;
+        const metricsBody = metricsRes.ok ? await metricsRes.json() : null;
+        if (!alive) return;
+        setEngagements(Array.isArray(rows?.data) ? rows.data : []);
+        setEngagementMetrics(metricsBody?.data || null);
+      } catch {
+        if (alive) setEngagements([]);
+      } finally {
+        if (alive) setEngagementsLoading(false);
+      }
+    }
+    void loadEngagements();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // Load live data from Express backend & MongoDB on mount
@@ -302,6 +374,7 @@ export default function FacultyCoordinatorPage() {
           {[
             { id: "governance", label: "Cohort Portfolio", icon: FolderGit2, count: projects.length },
             { id: "mentors", label: "Mentor Approvals Queue", icon: Sparkles, count: metrics.pendingDecisions },
+            { id: "engagements", label: "Mentorship Engagements", icon: Users2, count: engagementMetrics?.awaitingCoordinator ?? 0 },
             { id: "volunteers", label: "Volunteer Workload & Assignments", icon: Users2, count: volunteers.length },
             { id: "reviews", label: "Scheduled Reviews", icon: CalendarDays, count: meetings.length },
             { id: "audit", label: "Audit & Governance Trail", icon: Clock },
@@ -532,6 +605,104 @@ export default function FacultyCoordinatorPage() {
                 </Card>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* MENTORSHIP ENGAGEMENTS (two-pathway) */}
+        {!loading && activeTab === "engagements" && (
+          <div className="space-y-4 animate-in fade-in duration-200">
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-brand/30 bg-brand-soft p-4 text-xs text-brand-deep">
+              <div className="flex items-start gap-2.5">
+                <Sparkles className="mt-0.5 size-4 shrink-0" />
+                <div>
+                  <p className="font-bold">Mentor engagement oversight</p>
+                  <p className="mt-0.5 text-brand-deep/80">
+                    Founders request a mentor (AI-recommended or chosen from the directory). The mentor proposes a meeting, the founder confirms it, and the formal allocation appears in your approvals queue. No mentor is allocated before all three happen.
+                  </p>
+                </div>
+              </div>
+              <Link href="/workspace/faculty/dashboard" className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-bold text-brand-deep shadow-xs hover:bg-canvas">
+                Open approvals <ChevronRight className="size-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
+              {[
+                { label: "Requests", value: engagementMetrics?.total ?? engagements.length },
+                { label: "With mentor", value: engagementMetrics?.awaitingMentor ?? 0 },
+                { label: "With founder", value: engagementMetrics?.awaitingStudent ?? 0 },
+                { label: "Your approval", value: engagementMetrics?.awaitingCoordinator ?? 0 },
+                { label: "Active mentors", value: engagementMetrics?.activeAllocations ?? 0 },
+                { label: "Confirmed meetings", value: engagementMetrics?.confirmedMeetings ?? 0 },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-xl border border-line bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted-ink">{stat.label}</p>
+                  <p className="mt-0.5 text-[20px] font-black leading-tight text-ink">{stat.value}</p>
+                </div>
+              ))}
+            </div>
+
+            {engagementsLoading ? (
+              <FacultyTabContentSkeleton />
+            ) : engagements.length === 0 ? (
+              <Card className="p-6 text-center">
+                <p className="text-sm font-bold text-ink">No mentorship engagements yet</p>
+                <p className="mt-1 text-xs text-muted-ink">When a founder on one of your startups requests a mentor, it will appear here with its meeting state.</p>
+              </Card>
+            ) : (
+              <div className="space-y-3">
+                {engagements.map((item) => {
+                  const badge = engagementBadge(item);
+                  const meeting = item.meeting;
+                  const confirmed = meeting?.status === "meeting_confirmed" || meeting?.status === "meeting_completed";
+                  return (
+                    <Card key={item.id} className="p-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge label={badge.label} tone={badge.tone} />
+                        <span className="text-sm font-bold text-ink">{item.projectTitle}</span>
+                        <span className="text-[11.5px] text-muted-ink">
+                          {item.student?.name || "Founder"} → {item.mentor?.name || "Mentor"}
+                        </span>
+                        <span className="ml-auto rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-semibold text-muted-ink">
+                          {PATHWAY_LABEL[item.pathway] || item.pathway}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-muted-ink">
+                        <span>Requested {formatLocal(item.requestedAt)}</span>
+                        {item.awaiting && <span className="font-semibold text-ink">Waiting on: {AWAITING_LABEL[item.awaiting] || item.awaiting}</span>}
+                        {item.approval && <span>Approval: {item.approval.status}{item.approval.comment ? ` — ${item.approval.comment}` : ""}</span>}
+                      </div>
+
+                      {meeting && (
+                        <div className="mt-2 rounded-lg border border-line bg-canvas/50 px-3 py-2 text-[12px]">
+                          <span className="font-semibold text-ink">{confirmed ? "Confirmed meeting" : "Proposed meeting"}: </span>
+                          {formatLocal(confirmed ? meeting.startUtc : meeting.proposedStartUtc || meeting.startUtc)}
+                          {meeting.pendingChange && (
+                            <span className="ml-1 text-amber-800">
+                              · change requested by {meeting.pendingChange.byRole} for {formatLocal(meeting.pendingChange.startUtc)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {item.allocation && (
+                        <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] font-semibold text-emerald-800">
+                          Allocated to {item.allocation.mentorName || item.mentor?.name} on {formatLocal(item.allocation.activatedAt)}. The Workflow Agent has been told to onboard the founder.
+                        </div>
+                      )}
+
+                      {item.status === "accepted" && !item.allocation && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+                          <span className="font-semibold">The mentor and founder confirmed a meeting. Your approval is the final step.</span>
+                          <Link href="/workspace/faculty/dashboard" className="font-bold underline underline-offset-2">Review in approvals</Link>
+                        </div>
+                      )}
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

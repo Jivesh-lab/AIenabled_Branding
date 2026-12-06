@@ -4,10 +4,12 @@ const mongoose = require('mongoose');
 
 const StartupProfile = require('../models/StartupProfile');
 const MentorAllocation = require('../models/MentorAllocation');
+const MentorRequest = require('../models/MentorRequest');
 const FacultyProject = require('../models/FacultyProject');
 const TeamMembership = require('../models/TeamMembership');
 const User = require('../models/User');
 const { enqueueEvent } = require('../services/eventOrchestrator');
+const mentorship = require('../services/mentorshipWorkflow');
 
 const router = express.Router();
 
@@ -369,6 +371,313 @@ router.post('/meeting-requests', studentOnly, async (req, res) => {
   } catch (err) {
     console.error('[student] meeting request error:', err.message);
     return res.status(500).json({ success: false, message: 'Unable to send the meeting request.' });
+  }
+});
+
+// ===========================================================================
+// TWO-PATHWAY MENTORSHIP: browse, AI recommendations, request, meeting confirmation
+//
+// All of these are scoped to the signed-in student's own projects and requests. A student can never
+// see another founder's request, another mentor's private calendar, or an allocation before the
+// coordinator has approved it.
+// ===========================================================================
+
+const ACTIVE_REQUEST = ['pending', 'meeting_proposed', 'awaiting_confirmation'];
+
+function mentorPublicProfile(mentor, load = 0) {
+  const profile = mentor.profile || {};
+  const expertise = Array.isArray(profile.expertise)
+    ? profile.expertise
+    : typeof profile.expertise === 'string'
+      ? profile.expertise.split(',').map((e) => e.trim()).filter(Boolean)
+      : [];
+  const capacity = Number(profile.maxMentees ?? profile.capacity ?? 3);
+  return {
+    id: String(mentor._id),
+    name: String(mentor.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim(),
+    role: profile.designation || 'Mentor',
+    organization: profile.organization || null,
+    bio: profile.bio || null,
+    expertise: expertise.slice(0, 12),
+    stages: Array.isArray(profile.stages) ? profile.stages : [],
+    availability: profile.availability === 'unavailable' ? 'unavailable' : load >= capacity ? 'full' : 'available',
+    freeSlots: Math.max(0, capacity - load),
+  };
+}
+
+async function mentorshipLoads() {
+  const [allocated, reserved] = await Promise.all([
+    MentorAllocation.aggregate([
+      { $match: { status: { $in: ['approved', 'allocated'] }, allocatedMentorUserId: { $ne: null } } },
+      { $group: { _id: '$allocatedMentorUserId', n: { $sum: 1 } } },
+    ]),
+    MentorRequest.aggregate([
+      { $match: { status: 'accepted', allocationId: null } },
+      { $group: { _id: '$mentorUserId', n: { $sum: 1 } } },
+    ]),
+  ]);
+  const loads = {};
+  allocated.forEach((r) => { loads[String(r._id)] = (loads[String(r._id)] || 0) + r.n; });
+  reserved.forEach((r) => { loads[String(r._id)] = (loads[String(r._id)] || 0) + r.n; });
+  return loads;
+}
+
+function awaitingParty(request, meeting) {
+  if (request.status === 'pending') return 'mentor';
+  if (request.status === 'meeting_proposed') return 'student';
+  if (request.status === 'awaiting_confirmation') {
+    if (meeting?.meetingWorkflowStatus === 'awaiting_mentor_confirmation') return 'mentor';
+    if (meeting?.meetingWorkflowStatus === 'reschedule_requested') return meeting?.pendingChange?.byRole === 'student' ? 'mentor' : 'student';
+    return 'student';
+  }
+  if (request.status === 'accepted' && !request.allocationId) return 'coordinator';
+  return null;
+}
+
+function mentorshipMeetingView(meeting) {
+  if (!meeting) return null;
+  return {
+    id: meeting.id,
+    status: meeting.meetingWorkflowStatus || null,
+    outcome: meeting.outcome || 'pending',
+    startUtc: meeting.startUtc || null,
+    endUtc: meeting.endUtc || null,
+    proposedStartUtc: meeting.proposedStartUtc || null,
+    proposedEndUtc: meeting.proposedEndUtc || null,
+    agenda: meeting.agenda || '',
+    mode: meeting.meetingProvider || '',
+    location: meeting.meetingLinkOrLocation || '',
+    timeZone: meeting.timeZone || 'Asia/Kolkata',
+    confirmedByUserIds: (meeting.confirmedByUserIds || []).map(String),
+    rescheduleCount: meeting.rescheduleCount || 0,
+    pendingChange: meeting.pendingChange
+      ? {
+          startUtc: meeting.pendingChange.startUtc,
+          endUtc: meeting.pendingChange.endUtc,
+          byRole: meeting.pendingChange.byRole,
+          reason: meeting.pendingChange.reason || '',
+        }
+      : null,
+    proposedByRole: meeting.proposedByRole || null,
+  };
+}
+
+function studentRequestView(request, meeting, allocation) {
+  const activeAllocation = allocation && ['approved', 'allocated'].includes(allocation.status);
+  return {
+    id: String(request._id),
+    projectId: request.projectId,
+    projectTitle: request.projectTitle,
+    pathway: request.pathway,
+    status: request.status,
+    meetingStatus: request.meetingStatus,
+    mentor: { id: request.mentorUserId, name: request.mentorName },
+    message: request.message || '',
+    requestedExpertise: request.requestedExpertise || [],
+    reasons: request.reasons || [],
+    score: request.score || 0,
+    requestedAt: request.requestedAt,
+    dueAt: request.dueAt,
+    respondedAt: request.respondedAt,
+    attempt: request.attempt || 1,
+    awaiting: awaitingParty(request, meeting),
+    meeting: mentorshipMeetingView(meeting),
+    allocation: activeAllocation
+      ? { id: allocation.id, status: allocation.status, mentorName: allocation.allocatedMentorName, activatedAt: allocation.activatedAt }
+      : null,
+    timeline: (request.timeline || []).slice(-20),
+  };
+}
+
+async function ownProject(projectId, userId) {
+  if (typeof projectId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(projectId)) return null;
+  const ids = await ownedProjectIds(userId);
+  if (!ids.includes(projectId)) return null;
+  return FacultyProject.findOne({ id: projectId }).lean();
+}
+
+// GET /api/student/mentorship-projects - the founder's own startups that can request a mentor
+router.get('/mentorship-projects', studentOnly, async (req, res) => {
+  try {
+    const ids = await ownedProjectIds(req.user.id);
+    if (!ids.length) return res.json({ success: true, data: [] });
+    const projects = await FacultyProject.find({ id: { $in: ids } }).select('id title domain stage mentorUserId allocatedMentorName ownerUserId').lean();
+    const allocations = projects.length
+      ? await MentorAllocation.find({ projectId: { $in: projects.map((p) => p.id) }, status: { $in: ['approved', 'allocated'] } }).lean()
+      : [];
+    const byProject = new Map(allocations.map((a) => [a.projectId, a]));
+    return res.json({
+      success: true,
+      data: projects.map((p) => {
+        const allocation = byProject.get(p.id) || null;
+        return {
+          id: p.id,
+          title: p.title,
+          domain: p.domain,
+          stage: p.stage,
+          hasMentor: Boolean(allocation || p.mentorUserId),
+          mentorName: allocation?.allocatedMentorName || p.allocatedMentorName || null,
+        };
+      }),
+    });
+  } catch (err) {
+    console.error('[student] mentorship projects error:', err.message);
+    return res.status(500).json({ success: false, message: 'Unable to load your startups.' });
+  }
+});
+
+// GET /api/student/mentor-directory - real mentor accounts, public profile only (no calendars, no email)
+router.get('/mentor-directory', studentOnly, async (req, res) => {
+  try {
+    const [mentors, loads] = await Promise.all([
+      User.find({ role: 'mentor', status: 'active', isSoftDeleted: { $ne: true } }).select('_id name profile').lean(),
+      mentorshipLoads(),
+    ]);
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const expertise = String(req.query.expertise || '').trim().toLowerCase();
+    const data = mentors
+      .map((m) => mentorPublicProfile(m, loads[String(m._id)] || 0))
+      .filter((m) => {
+        if (!q) return true;
+        return [m.name, m.organization, m.bio, ...(m.expertise || [])].filter(Boolean).join(' ').toLowerCase().includes(q);
+      })
+      .filter((m) => (!expertise ? true : (m.expertise || []).some((e) => e.toLowerCase().includes(expertise))));
+    return res.json({ success: true, data });
+  } catch (err) {
+    console.error('[student] mentor directory error:', err.message);
+    return res.status(500).json({ success: false, message: 'Unable to load the mentor directory.' });
+  }
+});
+
+// GET /api/student/mentor-recommendations?projectId=... - explainable AI ranking for the student's own startup
+router.get('/mentor-recommendations', studentOnly, async (req, res) => {
+  try {
+    const project = await ownProject(String(req.query.projectId || ''), req.user.id);
+    if (!project) return res.status(404).json({ success: false, message: 'No project is available for mentor matching.' });
+    const mentorAgent = require('../agentic/agents/mentorAgent');
+    const { getConfig } = require('../agentic/config');
+    const [mentors, loads, existing] = await Promise.all([
+      User.find({ role: 'mentor', status: 'active', isSoftDeleted: { $ne: true } }).select('_id name email profile').lean(),
+      mentorAgent.mentorLoads(project.id),
+      MentorRequest.find({ projectId: project.id, status: { $in: ACTIVE_REQUEST } }).select('mentorUserId status').lean(),
+    ]);
+    const excludeIds = existing.map((r) => String(r.mentorUserId));
+    const ranking = mentorAgent.rankMentors({ project, mentors, loads, excludeIds, cfg: getConfig().mentor });
+    const byId = new Map(mentors.map((m) => [String(m._id), m]));
+    return res.json({
+      success: true,
+      data: {
+        projectId: project.id,
+        projectTitle: project.title,
+        candidates: ranking.candidates.map((c) => ({
+          ...c,
+          profile: mentorPublicProfile(byId.get(String(c.mentorUserId)) || { _id: c.mentorUserId, name: c.name, profile: {} }, c.load),
+          alreadyRequested: false,
+        })),
+        belowThreshold: ranking.belowThreshold.map((c) => ({ mentorUserId: c.mentorUserId, name: c.name, score: c.score, reasons: c.reasons })),
+        excluded: ranking.excluded,
+      },
+    });
+  } catch (err) {
+    console.error('[student] mentor recommendations error:', err.message);
+    return res.status(500).json({ success: false, message: 'Unable to load mentor recommendations.' });
+  }
+});
+
+// GET /api/student/mentor-requests - only the caller's own requests
+router.get('/mentor-requests', studentOnly, async (req, res) => {
+  try {
+    await mentorship.expireStale().catch(() => 0);
+    const requests = await mentorship.listForStudent(req.user.id);
+    const meetings = await mentorship.meetingsForRequests(requests);
+    const allocations = requests.length
+      ? await MentorAllocation.find({ projectId: { $in: requests.map((r) => r.projectId) } }).lean()
+      : [];
+    const byAllocation = new Map(allocations.map((a) => [String(a.mentorRequestId || ''), a]));
+    const byProjectMentor = new Map(allocations.map((a) => [`${a.projectId}:${a.allocatedMentorUserId}`, a]));
+    return res.json({
+      success: true,
+      data: requests.map((r) => studentRequestView(r, meetings.get(r.meetingId), byAllocation.get(String(r._id)) || byProjectMentor.get(`${r.projectId}:${r.mentorUserId}`))),
+    });
+  } catch (err) {
+    console.error('[student] mentor requests error:', err.message);
+    return res.status(500).json({ success: false, message: 'Unable to load your mentorship requests.' });
+  }
+});
+
+// POST /api/student/mentor-requests - create an AI-recommended or student-selected request
+router.post('/mentor-requests', studentOnly, async (req, res) => {
+  try {
+    const { projectId, mentorUserId, pathway = 'student_selected', message = '', requestedExpertise = [] } = req.body || {};
+    const project = await ownProject(projectId, req.user.id);
+    if (!project) return res.status(404).json({ success: false, message: 'No project is available for this request.' });
+    if (typeof mentorUserId !== 'string' || !mentorUserId) return res.status(400).json({ success: false, message: 'Choose a mentor.' });
+    if (!['ai_recommended', 'student_selected'].includes(pathway)) return res.status(400).json({ success: false, message: 'Choose a valid mentorship pathway.' });
+    if (typeof message !== 'string' || message.length > 2000) return res.status(400).json({ success: false, message: 'Keep your message under 2,000 characters.' });
+
+    const user = await User.findById(req.user.id).select('name').lean();
+    const reasons = pathway === 'ai_recommended'
+      ? [`Recommended by the Mentor-Matching Agent for ${project.domain}.`]
+      : [`Selected by the founder for ${project.domain}.`];
+    const request = await mentorship.createRequest({
+      projectId: project.id,
+      mentorUserId,
+      studentUserId: req.user.id,
+      studentName: user?.name || project.leadStudent || '',
+      pathway,
+      message,
+      requestedExpertise: Array.isArray(requestedExpertise) ? requestedExpertise : [project.domain],
+      reasons,
+      actor: { id: req.user.id, role: 'student', name: user?.name || '' },
+    });
+    const meeting = request.meetingId ? await FacultyMeeting.findOne({ id: request.meetingId }).lean() : null;
+    return res.status(201).json({ success: true, message: 'Your mentorship request was sent. The mentor will propose a meeting time.', data: studentRequestView(request, meeting, null) });
+  } catch (err) {
+    const status = err.status || (err.code === 11000 ? 409 : 500);
+    if (status >= 500) console.error('[student] create mentor request error:', err.message);
+    return res.status(status).json({ success: false, message: status >= 500 ? 'Unable to send the mentorship request.' : err.message });
+  }
+});
+
+// POST /api/student/mentor-requests/:id/confirm - confirm the mentor's proposed (or changed) time
+router.post('/mentor-requests/:id/confirm', studentOnly, async (req, res) => {
+  try {
+    const result = await mentorship.confirmMeeting({ requestId: req.params.id, user: { id: req.user.id, role: 'student' } });
+    const meeting = result.meeting;
+    return res.json({
+      success: true,
+      message: 'Meeting confirmed. Your coordinator has been asked to approve the formal mentor allocation.',
+      data: { status: result.request.status, meetingStatus: result.request.meetingStatus, meeting: mentorshipMeetingView(meeting) },
+    });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('[student] confirm meeting error:', err.message);
+    return res.status(status).json({ success: false, message: status >= 500 ? 'Unable to confirm the meeting.' : err.message });
+  }
+});
+
+// POST /api/student/mentor-requests/:id/reschedule - propose another time; the mentor must confirm it
+router.post('/mentor-requests/:id/reschedule', studentOnly, async (req, res) => {
+  try {
+    const { startUtc, endUtc, reason = '' } = req.body || {};
+    const result = await mentorship.requestReschedule({ requestId: req.params.id, user: { id: req.user.id, role: 'student' }, startUtc, endUtc, reason });
+    return res.json({ success: true, message: 'The new time was sent to the mentor for confirmation.', data: { status: result.request.status, meetingStatus: result.request.meetingStatus, meeting: mentorshipMeetingView(result.meeting) } });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('[student] reschedule meeting error:', err.message);
+    return res.status(status).json({ success: false, message: status >= 500 ? 'Unable to propose a new time.' : err.message });
+  }
+});
+
+// POST /api/student/mentor-requests/:id/cancel - either party may cancel before an allocation is active
+router.post('/mentor-requests/:id/cancel', studentOnly, async (req, res) => {
+  try {
+    const result = await mentorship.cancelRequest({ requestId: req.params.id, user: { id: req.user.id, role: 'student' }, reason: String(req.body?.reason || '') });
+    return res.json({ success: true, message: 'The mentorship request was cancelled. No allocation was created.', data: { status: result.request.status, meetingStatus: result.request.meetingStatus } });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('[student] cancel mentorship request error:', err.message);
+    return res.status(status).json({ success: false, message: status >= 500 ? 'Unable to cancel the request.' : err.message });
   }
 });
 

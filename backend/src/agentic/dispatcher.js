@@ -33,6 +33,15 @@ async function handleDomainEvent(event) {
     case 'allocation.confirmed':
       results.push(['workflow', await workflowAgent.onAllocationConfirmed(event)]);
       break;
+    case 'mentor.request.created':
+    case 'mentor.meeting.proposed':
+    case 'mentor.meeting.confirmed':
+    case 'mentor.meeting.rescheduled':
+    case 'mentor.request.cancelled':
+    case 'mentor.request.declined':
+    case 'mentor.engagement.confirmed':
+      results.push(['workflow', await workflowAgent.onMentorshipEvent(event)]);
+      break;
     case 'mentor.allocation.approved': {
       // A coordinator confirmed a mentor by hand (the older request form). If that mentor has an account the
       // Workflow Agent can onboard them; otherwise say plainly that a person has to arrange the first meeting.

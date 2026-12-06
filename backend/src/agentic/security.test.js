@@ -157,8 +157,8 @@ test('mentor API: only the addressed mentor sees and answers a request', async (
   assert.strictEqual((await api('/agentic/mentor/requests', w.student)).status, 403);
   assert.strictEqual((await api(`/agentic/mentor/requests/${id}/respond`, other, { method: 'POST', json: { decision: 'accept' } })).status, 403);
   const ok = await api(`/agentic/mentor/requests/${id}/respond`, w.mentor, { method: 'POST', json: { decision: 'accept' } });
-  assert.strictEqual(ok.status, 200);
-  assert.strictEqual((await api(`/agentic/mentor/requests/${id}/respond`, w.mentor, { method: 'POST', json: { decision: 'accept' } })).status, 409);
+  assert.strictEqual(ok.status, 400, 'accept without a first meeting proposal is rejected');
+  assert.strictEqual((await api(`/agentic/mentor/requests/${id}/respond`, w.mentor, { method: 'POST', json: { decision: 'accept' } })).status, 400);
 });
 
 test('mentor profile & workload API: mentor updates interests and capacity, student is refused', async () => {

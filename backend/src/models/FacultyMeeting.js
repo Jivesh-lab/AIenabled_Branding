@@ -37,6 +37,36 @@ const facultyMeetingSchema = new mongoose.Schema(
     calendarSyncError: { type: String, default: null },
     cancelledAt: { type: Date, default: null },
     cancelledBy: { type: String, default: null },
+
+    // ---- Mentorship engagement workflow ---------------------------------------------------------
+    // A mentorship meeting belongs to exactly one MentorRequest. Its workflow status is separate from
+    // `outcome` (which records what physically happened: held / no_show / cancelled).
+    mentorRequestId: { type: String, default: null, index: true },
+    meetingWorkflowStatus: {
+      type: String,
+      enum: [
+        'pending_mentor_response',
+        'mentor_proposed_meeting',
+        'awaiting_student_confirmation',
+        'reschedule_requested',
+        'awaiting_mentor_confirmation',
+        'meeting_confirmed',
+        'meeting_completed',
+        'declined',
+        'cancelled',
+        'expired',
+      ],
+      default: null,
+      index: true,
+    },
+    proposedByUserId: { type: String, default: null },
+    proposedByRole: { type: String, default: null },
+    proposedStartUtc: { type: Date, default: null },
+    proposedEndUtc: { type: Date, default: null },
+    /** A change requested by either party. Existing confirmed times stay untouched until the other party confirms. */
+    pendingChange: { type: mongoose.Schema.Types.Mixed, default: null },
+    confirmedByUserIds: { type: [String], default: [] },
+    rescheduleHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
   },
   { timestamps: true }
 );

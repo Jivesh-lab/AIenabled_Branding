@@ -1091,5 +1091,124 @@ router.post('/monitoring/reports/:id/intervene', async (req, res) => {
   }
 });
 
+// ===========================================================================
+// TWO-PATHWAY MENTORSHIP - coordinator / admin oversight
+//
+// Faculty only see requests for startups they coordinate; admins see the whole centre. Mutating a
+// request stays with the founder and mentor - the coordinator's decision is the existing Tier-3
+// approval (type mentor_allocation), which is decided from /api/agentic/approvals/:id/decide.
+// ===========================================================================
+const MentorRequest = require('../models/MentorRequest');
+const mentorshipWorkflow = require('../services/mentorshipWorkflow');
+
+function mentorshipAdminView(request, meeting, allocation, approval) {
+  return {
+    id: String(request._id),
+    projectId: request.projectId,
+    projectTitle: request.projectTitle,
+    pathway: request.pathway,
+    status: request.status,
+    meetingStatus: request.meetingStatus,
+    mentor: { id: request.mentorUserId, name: request.mentorName },
+    student: { id: request.studentUserId, name: request.studentName },
+    message: request.message || '',
+    requestedExpertise: request.requestedExpertise || [],
+    requestedAt: request.requestedAt,
+    dueAt: request.dueAt,
+    respondedAt: request.respondedAt,
+    attempt: request.attempt || 1,
+    meeting: meeting
+      ? {
+          id: meeting.id,
+          status: meeting.meetingWorkflowStatus || null,
+          outcome: meeting.outcome || 'pending',
+          startUtc: meeting.startUtc || null,
+          endUtc: meeting.endUtc || null,
+          proposedStartUtc: meeting.proposedStartUtc || null,
+          proposedEndUtc: meeting.proposedEndUtc || null,
+          rescheduleCount: meeting.rescheduleCount || 0,
+          pendingChange: meeting.pendingChange || null,
+        }
+      : null,
+    allocation: allocation
+      ? { id: allocation.id, status: allocation.status, mentorName: allocation.allocatedMentorName, activatedAt: allocation.activatedAt }
+      : null,
+    approval: approval
+      ? { id: String(approval._id), status: approval.status, decidedAt: approval.decidedAt, comment: approval.decisionComment || '' }
+      : null,
+    awaiting: request.status === 'pending' ? 'mentor'
+      : request.status === 'meeting_proposed' ? 'student'
+        : request.status === 'awaiting_confirmation' ? 'both parties'
+          : request.status === 'accepted' && !request.allocationId ? 'coordinator'
+            : null,
+    timeline: (request.timeline || []).slice(-20),
+  };
+}
+
+router.get('/mentor-requests', async (req, res) => {
+  try {
+    const scope = await scopeFor(req.user);
+    const filter = { ...scope.byProjectId };
+    if (req.query.status && req.query.status !== 'all') filter.status = String(req.query.status);
+    if (req.query.projectId) filter.projectId = String(req.query.projectId);
+    const rows = await MentorRequest.find(filter).sort({ updatedAt: -1 }).limit(200).lean();
+    const meetings = await mentorshipWorkflow.meetingsForRequests(rows);
+    const [allocations, approvals] = await Promise.all([
+      rows.length ? MentorAllocation.find({ projectId: { $in: rows.map((r) => r.projectId) } }).lean() : [],
+      rows.length ? require('../models/Approval').find({ type: 'mentor_allocation', subjectId: { $in: rows.map((r) => String(r._id)) } }).lean() : [],
+    ]);
+    const byRequest = new Map(allocations.filter((a) => a.mentorRequestId).map((a) => [String(a.mentorRequestId), a]));
+    const byProjectMentor = new Map(allocations.map((a) => [`${a.projectId}:${a.allocatedMentorUserId}`, a]));
+    const approvalByRequest = new Map(approvals.map((a) => [String(a.subjectId), a]));
+    res.json({
+      success: true,
+      data: rows.map((r) => mentorshipAdminView(
+        r,
+        meetings.get(r.meetingId),
+        byRequest.get(String(r._id)) || byProjectMentor.get(`${r.projectId}:${r.mentorUserId}`),
+        approvalByRequest.get(String(r._id))
+      )),
+    });
+  } catch (err) {
+    console.error('[Faculty API] mentor requests error:', err.message);
+    res.status(500).json({ success: false, message: 'Unable to load mentorship requests.' });
+  }
+});
+
+router.get('/mentor-workflow/metrics', async (req, res) => {
+  try {
+    const scope = await scopeFor(req.user);
+    const projectFilter = scope.byProjectId;
+    const [total, pending, meetingProposed, awaitingConfirmation, acceptedNoAllocation, allocationsActive, declined, cancelled, meetingsConfirmed] = await Promise.all([
+      MentorRequest.countDocuments({ ...projectFilter }),
+      MentorRequest.countDocuments({ ...projectFilter, status: 'pending' }),
+      MentorRequest.countDocuments({ ...projectFilter, status: 'meeting_proposed' }),
+      MentorRequest.countDocuments({ ...projectFilter, status: 'awaiting_confirmation' }),
+      MentorRequest.countDocuments({ ...projectFilter, status: 'accepted', allocationId: null }),
+      MentorAllocation.countDocuments({ ...projectFilter, status: { $in: ['approved', 'allocated'] } }),
+      MentorRequest.countDocuments({ ...projectFilter, status: 'declined' }),
+      MentorRequest.countDocuments({ ...projectFilter, status: 'cancelled' }),
+      FacultyMeeting.countDocuments({ ...projectFilter, meetingWorkflowStatus: 'meeting_confirmed' }),
+    ]);
+    res.json({
+      success: true,
+      data: {
+        total,
+        awaitingMentor: pending + awaitingConfirmation,
+        awaitingStudent: meetingProposed,
+        awaitingCoordinator: acceptedNoAllocation,
+        activeAllocations: allocationsActive,
+        declined,
+        cancelled,
+        confirmedMeetings: meetingsConfirmed,
+        conversionRate: total ? Math.round((allocationsActive / total) * 1000) / 10 : 0,
+      },
+    });
+  } catch (err) {
+    console.error('[Faculty API] mentor workflow metrics error:', err.message);
+    res.status(500).json({ success: false, message: 'Unable to load mentorship metrics.' });
+  }
+});
+
 module.exports = router;
 

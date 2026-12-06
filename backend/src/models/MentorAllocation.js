@@ -21,8 +21,22 @@ const mentorAllocationSchema = new mongoose.Schema(
     coordinatorComment: { type: String, default: '' },
     allocatedMentorName: { type: String, default: null },
     allocatedMentorUserId: { type: String, default: null, index: true },
+    // Link back to the two-pathway mentorship request that produced this allocation.
+    mentorRequestId: { type: String, default: null, index: true },
+    meetingId: { type: String, default: null },
+    studentUserId: { type: String, default: null, index: true },
+    activatedAt: { type: Date, default: null },
+    source: { type: String, default: 'coordinator' },
   },
   { timestamps: true }
+);
+
+mentorAllocationSchema.index(
+  { projectId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['approved', 'allocated'] } },
+  }
 );
 
 module.exports = mongoose.models.MentorAllocation || mongoose.model('MentorAllocation', mentorAllocationSchema);

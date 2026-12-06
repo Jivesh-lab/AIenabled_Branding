@@ -40,6 +40,60 @@ async function onAllocationConfirmed(event) {
   return job;
 }
 
+/**
+ * The two-pathway mentorship flow publishes one durable event at every human decision. The Workflow
+ * Agent records those steps, and at formal acceptance it adopts the meeting the mentor and founder
+ * already confirmed instead of booking a second one.
+ */
+async function onMentorshipEvent(event) {
+  const projectId = event.projectId || event.aggregateId;
+  const payload = event.payload || {};
+  const trigger = { type: 'event', ref: event.eventType };
+  if (event.eventType === 'mentor.engagement.confirmed') {
+    const { job } = await jobs.enqueue({
+      type: ONBOARDING,
+      agent: AGENT,
+      dedupeKey: `${ONBOARDING}:${projectId}:${payload.meetingId || 'engagement'}`,
+      correlationId: event.correlationId,
+      triggerEvent: event.eventType,
+      applicationId: event.applicationId,
+      projectId,
+      subjectType: 'project',
+      subjectId: projectId,
+      data: {
+        kind: 'onboarding',
+        mentorUserId: payload.mentorUserId,
+        meetingId: payload.meetingId || null,
+        requestId: payload.requestId || null,
+        allocationId: payload.allocationId || null,
+        slotAttempts: 0,
+      },
+    });
+    return job;
+  }
+  const copy = {
+    'mentor.request.created': 'A mentorship request was created; the mentor must propose a first meeting.',
+    'mentor.meeting.proposed': 'A first mentorship meeting was proposed; the founder must confirm it.',
+    'mentor.meeting.confirmed': 'The first mentorship meeting was confirmed; the allocation is awaiting coordinator approval.',
+    'mentor.meeting.rescheduled': 'A mentorship meeting change was requested; both parties must confirm it.',
+    'mentor.request.cancelled': 'The mentorship request was cancelled; no allocation will be created.',
+    'mentor.request.declined': 'The mentor declined the request; the founder can choose another mentor.',
+  }[event.eventType];
+  if (!copy) return null;
+  await note({
+    agent: AGENT,
+    action: 'meeting.schedule',
+    status: 'success',
+    trigger,
+    projectId,
+    applicationId: event.applicationId || null,
+    correlationId: event.correlationId,
+    summary: `${AGENT} noted: ${copy}`,
+    audience: { userIds: [], roles: ['faculty'] },
+  });
+  return null;
+}
+
 /** Anyone (the assistant, a coordinator) can ask for a review meeting; it runs through the same job. */
 async function requestReviewMeeting({ projectId, requestedBy, attendeeUserIds, title, notBefore }) {
   const { job } = await jobs.enqueue({
@@ -241,4 +295,4 @@ async function escalateMeeting(ctx, project, meeting, reason) {
 jobs.registerJobHandler(ONBOARDING, handleMeetingJob);
 jobs.registerJobHandler(REVIEW, handleMeetingJob);
 
-module.exports = { onAllocationConfirmed, requestReviewMeeting, recordOutcome, respondToMeeting, handleMeetingJob, ONBOARDING, REVIEW };
+module.exports = { onAllocationConfirmed, onMentorshipEvent, requestReviewMeeting, recordOutcome, respondToMeeting, handleMeetingJob, ONBOARDING, REVIEW };
