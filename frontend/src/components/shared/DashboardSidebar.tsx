@@ -2,35 +2,31 @@
 
 /**
  * DashboardSidebar
- * Shared left navigation for all authenticated role shells.
+ * Premium left navigation for all authenticated role shells.
  *
- * Visual direction: LIGHT sidebar. Navigation stays quiet so page content and
- * primary actions carry the attention. Ocean Royale appears only through the
- * active state and small accents - never as a full-height navy panel.
+ * Visual direction: light, quiet surface so page content and primary actions
+ * carry the attention. Ocean Royale appears only through the active-state left
+ * accent, small icon accents, and the brand mark - never as a heavy full-width
+ * colour block.
  *
- *   surface   bg-white          border  border-line (#D8EAF0)
- *   text      text-ink          muted   text-muted-ink
- *   icons     text-icon         hover   bg-nav-hover (#F1FAFC)
- *   active    bg-brand-cyan-soft (#CAF0F8) + text/icon/indicator brand (#023EBA)
- *   AI accent text-brand-cyan (#00B4D8)
- *   logo mark bg-brand-deep (#03045E) with a cyan glyph
+ * Tokens: bg-white surface, border-r border-line, text-ink / muted-ink,
+ * brand active accent, brand-cyan AI highlights, icon muted resting.
  *
  * Layout contract:
- *   - desktop: sticky, full viewport height, 240px expanded / 68px collapsed
- *   - the nav list is the ONLY scroll container here, and only scrolls when the
- *     item list genuinely exceeds the viewport (thin, subtle scrollbar)
- *   - the 60px brand row matches the header height so both baselines align
+ *   - desktop: sticky full-height rail, 248px expanded / 68px collapsed
+ *   - nav list is the only internal scroll container
+ *   - brand row height aligns with the header baseline
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/lib/utils";
-import { ChevronDown, ChevronLeft, X } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { DbitLogoMark } from "@/components/shared/DbitLogo";
 
-export const SIDEBAR_WIDTH_EXPANDED = 240;
+export const SIDEBAR_WIDTH_EXPANDED = 248;
 export const SIDEBAR_WIDTH_COLLAPSED = 68;
 
 // ---------------------------------------------------------------------------
@@ -43,7 +39,7 @@ export interface NavSubItem {
 
 export interface NavItem {
   label: string;
-  icon: LucideIcon;
+  icon: React.ElementType;
   href?: string;
   isAI?: boolean;
   subItems?: NavSubItem[];
@@ -68,33 +64,34 @@ export interface DashboardSidebarProps {
 }
 
 // ---------------------------------------------------------------------------
-// Brand row - height matches the 60px header
+// Brand row
 // ---------------------------------------------------------------------------
 function SidebarBrand({ isExpanded }: { isExpanded: boolean }) {
   return (
-    <div
-      className={cn(
-        "flex h-[60px] shrink-0 items-center border-b border-line",
-        isExpanded ? "px-4" : "justify-center px-0"
-      )}
-    >
-      <div className="flex items-center gap-2.5">
-        {/* The mark keeps the Ocean Royale identity without darkening the rail. */}
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-brand-deep">
-          <svg viewBox="0 0 20 20" className="size-4 text-brand-cyan" fill="none" aria-hidden="true">
-            <path d="M10 2L17 6V14L10 18L3 14V6L10 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-            <path d="M10 7L13 9V13L10 15L7 13V9L10 7Z" fill="currentColor" opacity="0.5" />
-          </svg>
+    <div className="flex h-16 shrink-0 items-center overflow-hidden px-4 border-b border-line">
+      <Link href="/workspace" className="flex items-center gap-2.5 focus:outline-none">
+        <DbitLogoMark size={34} idPrefix="sidebar-mark" />
+        <div className={cn("flex flex-col transition-opacity duration-150", isExpanded ? "opacity-100" : "opacity-0")}>
+          <span className="whitespace-nowrap text-[14px] font-bold leading-none text-ink">DBIT</span>
+          <span className="mt-1 whitespace-nowrap text-[9.5px] font-semibold tracking-wider uppercase leading-none text-brand">
+            Incubation Centre
+          </span>
         </div>
-        {isExpanded && (
-          <div className="flex flex-col">
-            <span className="text-[14px] font-semibold leading-none text-ink">AAI&ndash;DBITIC</span>
-            <span className="mt-1 text-[11px] font-medium leading-none text-muted-ink">
-              Innovation Centre
-            </span>
-          </div>
-        )}
-      </div>
+      </Link>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Section header (small uppercase label between groups)
+// ---------------------------------------------------------------------------
+function SectionHeader({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2 px-5 py-2">
+      <span className="h-0.5 w-3 rounded-full bg-brand/40 shrink-0" aria-hidden="true" />
+      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-ink whitespace-nowrap">
+        {label}
+      </span>
     </div>
   );
 }
@@ -117,53 +114,46 @@ function SidebarItem({
   const Icon = item.icon;
   const hasSubItems = Boolean(item.subItems?.length);
 
+  const iconClass = cn(
+    "size-5 shrink-0 transition-colors duration-200",
+    isActive
+      ? "text-brand"
+      : item.isAI
+        ? "text-brand-cyan"
+        : "text-icon group-hover:text-brand-deep"
+  );
+
   const content = (
     <>
-      {/* Left indicator - the only ornament on an active row */}
-      {isActive && (
-        <span
-          aria-hidden="true"
-          className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand"
-        />
-      )}
-
-      <Icon
+      <Icon className={iconClass} aria-hidden="true" />
+      <div
         className={cn(
-          "size-[18px] shrink-0 transition-colors duration-150",
-          isActive
-            ? "text-brand"
-            : item.isAI
-              ? "text-brand-cyan"
-              : "text-icon group-hover:text-ink"
+          "ml-3 flex flex-1 items-center justify-between overflow-hidden transition-opacity duration-200",
+          isExpanded ? "opacity-100" : "opacity-0"
         )}
-        aria-hidden="true"
-      />
-      {isExpanded && (
-        <div className="ml-3 flex flex-1 items-center justify-between overflow-hidden">
-          <span
-            className={cn(
-              "truncate text-[14px] transition-colors duration-150",
-              isActive ? "font-semibold text-brand" : "font-medium text-ink"
-            )}
-          >
-            {item.label}
-          </span>
-          {hasSubItems && (
-            <ChevronDown
-              className={cn(
-                "size-[14px] transition-transform duration-150",
-                isActive ? "text-brand" : "text-muted-ink",
-                isOpen && "rotate-180"
-              )}
-              aria-hidden="true"
-            />
+      >
+        <span
+          className={cn(
+            "truncate whitespace-nowrap text-[14px] transition-colors duration-200",
+            isActive ? "font-semibold text-brand-deep" : "font-medium text-ink"
           )}
-        </div>
-      )}
+        >
+          {item.label}
+        </span>
+        {hasSubItems && (
+          <ChevronDownIcon
+            className={cn(
+              "size-4 shrink-0 transition-transform duration-200",
+              isActive ? "text-brand" : "text-muted-ink",
+              isOpen && "rotate-180"
+            )}
+            aria-hidden="true"
+          />
+        )}
+      </div>
 
-      {/* Collapsed-state label, revealed on hover */}
       {!isExpanded && (
-        <span className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-md bg-brand-deep px-2.5 py-1.5 text-[12px] font-medium text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover:opacity-100 md:block">
+        <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-xl bg-brand-deep px-2.5 py-1.5 text-[12px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-200 md:block">
           {item.label}
         </span>
       )}
@@ -171,10 +161,9 @@ function SidebarItem({
   );
 
   const wrapperClass = cn(
-    "group relative flex h-10 w-full items-center rounded-[8px] outline-none transition-colors duration-150",
+    "group relative flex h-10 w-full items-center rounded-xl px-3 outline-none transition-colors duration-200",
     "focus-visible:ring-2 focus-visible:ring-brand/40",
-    isExpanded ? "px-3" : "justify-center px-0",
-    isActive ? "bg-brand-cyan-soft" : "hover:bg-nav-hover"
+    isActive ? "bg-brand-soft border border-brand/30" : "hover:bg-canvas/60 border border-transparent"
   );
 
   return (
@@ -190,13 +179,13 @@ function SidebarItem({
       )}
 
       {hasSubItems && isExpanded && isOpen && (
-        <div className="mt-1 flex flex-col gap-0.5 pl-[30px] pr-1">
+        <div className="mt-1.5 flex flex-col gap-0 pl-[30px] pr-1">
           {item.subItems!.map((subItem) => (
             <Link
               key={subItem.label}
               href={subItem.href}
               onClick={onNavigate}
-              className="flex h-8 items-center rounded-md px-3 text-[13px] font-medium text-muted-ink transition-colors hover:bg-nav-hover hover:text-ink"
+              className="flex h-9 items-center rounded-lg px-3 py-1 text-[12px] font-medium text-muted-ink transition-colors hover:bg-canvas hover:text-ink"
             >
               <span className="truncate">{subItem.label}</span>
             </Link>
@@ -219,33 +208,40 @@ export default function DashboardSidebar({
   const pathname = usePathname();
   const [isExpanded, setIsExpanded] = useState(true);
 
-  // Close the mobile drawer whenever the route changes.
   useEffect(() => {
     onMobileClose();
   }, [pathname, onMobileClose]);
 
-  // A nav item stays active on its nested routes, e.g. My Projects on /student/projects/2.
+  const activeHref = useMemo(() => {
+    let best = "";
+    for (const section of sections) {
+      for (const item of section.items) {
+        for (const href of [item.href, ...(item.subItems?.map((sub) => sub.href) ?? [])]) {
+          if (href && (pathname === href || pathname.startsWith(`${href}/`)) && href.length > best.length) best = href;
+        }
+      }
+    }
+    return best;
+  }, [sections, pathname]);
+
   const isItemActive = useCallback(
-    (item: NavItem) => {
-      const matches = (href?: string) => !!href && (pathname === href || pathname.startsWith(`${href}/`));
-      return matches(item.href) || (item.subItems?.some((sub) => matches(sub.href)) ?? false);
-    },
-    [pathname]
+    (item: NavItem) => !!activeHref && (item.href === activeHref || (item.subItems?.some((sub) => sub.href === activeHref) ?? false)),
+    [activeHref]
   );
 
-  const renderContent = (expanded: boolean) => (
+  const renderContent = (
+    expanded: boolean,
+    opts: { showProfile?: boolean; onToggle?: () => void } = {}
+  ) => (
     <div className="flex h-full w-full flex-col bg-white">
       <SidebarBrand isExpanded={expanded} />
 
-      {/* Nav list - the only scroll container in the shell, and only when needed. */}
-      <nav className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-4">
-        <div className="flex flex-col gap-5 px-3">
+      <nav className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3">
+        <div className="flex flex-col gap-2 px-4">
           {sections.map((section) => (
             <div key={section.label} className="flex flex-col gap-1">
-              {expanded && (
-                <h3 className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-ink">
-                  {section.label}
-                </h3>
+              {expanded && section.label && (
+                <SectionHeader label={section.label} />
               )}
               {section.items.map((item) => (
                 <SidebarItem
@@ -261,59 +257,70 @@ export default function DashboardSidebar({
         </div>
       </nav>
 
-      {/* Profile */}
-      <div className="shrink-0 border-t border-line p-3">
-        <button
-          type="button"
-          className={cn(
-            "flex w-full items-center gap-3 rounded-[8px] p-2 outline-none transition-colors hover:bg-nav-hover",
-            !expanded && "justify-center"
-          )}
-        >
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-[12px] font-semibold text-white">
-            {user.initials}
-          </div>
-          {expanded && (
-            <>
-              <div className="flex min-w-0 flex-1 flex-col items-start">
-                <span className="w-full truncate text-left text-[13px] font-semibold text-ink">
-                  {user.name}
-                </span>
-                <span className="w-full truncate text-left text-[11px] text-muted-ink">
-                  {user.role}
-                </span>
-              </div>
-              <ChevronDown className="size-[14px] shrink-0 text-muted-ink" aria-hidden="true" />
-            </>
-          )}
-        </button>
-      </div>
+      {opts.onToggle && (
+        <div className="shrink-0 border-t border-line p-3">
+          <button
+            type="button"
+            onClick={opts.onToggle}
+            aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            className="group flex h-9 w-full items-center rounded-xl px-3 text-muted-ink outline-none transition-colors duration-200 hover:bg-canvas hover:text-ink focus-visible:ring-2 focus-visible:ring-brand/40"
+          >
+            <ChevronLeftIcon
+              className={cn("size-5 shrink-0 transition-transform duration-200", !expanded && "rotate-180")}
+              aria-hidden="true"
+            />
+            <span
+              className={cn(
+                "ml-3 truncate whitespace-nowrap text-[13px] font-medium transition-opacity duration-200",
+                expanded ? "opacity-100" : "opacity-0"
+              )}
+            >
+              Collapse
+            </span>
+          </button>
+        </div>
+      )}
+
+      {opts.showProfile && (
+        <div className="shrink-0 border-t border-line p-3">
+          <button
+            type="button"
+            className={cn(
+              "flex w-full items-center gap-3 rounded-xl p-2 outline-none transition-colors hover:bg-canvas",
+              !expanded && "justify-center"
+            )}
+          >
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-[12px] font-bold text-white">
+              {user.initials}
+            </div>
+            {expanded && (
+              <>
+                <div className="flex min-w-0 flex-1 flex-col items-start">
+                  <span className="w-full truncate text-left text-[13px] font-semibold text-ink">
+                    {user.name}
+                  </span>
+                  <span className="w-full truncate text-left text-[11px] text-muted-ink">
+                    {user.role}
+                  </span>
+                </div>
+                <ChevronDownIcon className="size-[14px] shrink-0 text-muted-ink" aria-hidden="true" />
+              </>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 
   return (
     <>
-      {/* Desktop - sticky full-height rail, contributes no page-level scrollbar */}
       <aside
         style={{ width: isExpanded ? SIDEBAR_WIDTH_EXPANDED : SIDEBAR_WIDTH_COLLAPSED }}
-        className="sticky top-0 z-30 hidden h-screen shrink-0 border-r border-line transition-[width] duration-200 ease-in-out md:block"
+        className="sticky top-0 z-30 hidden h-screen shrink-0 border-r border-line transition-[width] duration-300 ease-in-out md:block"
       >
-        {renderContent(isExpanded)}
-
-        <button
-          type="button"
-          onClick={() => setIsExpanded((v) => !v)}
-          aria-label={isExpanded ? "Collapse sidebar" : "Expand sidebar"}
-          className="absolute -right-3 top-[76px] hidden size-6 items-center justify-center rounded-full border border-line bg-white text-muted-ink shadow-sm transition-colors hover:text-ink md:flex"
-        >
-          <ChevronLeft
-            className={cn("size-[14px] transition-transform duration-200", !isExpanded && "rotate-180")}
-            aria-hidden="true"
-          />
-        </button>
+        {renderContent(isExpanded, { onToggle: () => setIsExpanded((v) => !v) })}
       </aside>
 
-      {/* Mobile drawer */}
       <AnimatePresence>
         {isMobileOpen && (
           <>
@@ -332,14 +339,14 @@ export default function DashboardSidebar({
               transition={{ type: "tween", duration: 0.25, ease: "easeOut" }}
               className="fixed inset-y-0 left-0 z-50 w-[248px] border-r border-line md:hidden"
             >
-              {renderContent(true)}
+              {renderContent(true, { showProfile: true })}
               <button
                 type="button"
                 onClick={onMobileClose}
                 aria-label="Close navigation"
                 className="absolute -right-11 top-3 flex size-9 items-center justify-center rounded-full bg-brand-deep text-white"
               >
-                <X className="size-5" aria-hidden="true" />
+                <XMarkIcon className="size-5" aria-hidden="true" />
               </button>
             </motion.aside>
           </>

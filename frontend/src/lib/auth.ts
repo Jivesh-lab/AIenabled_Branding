@@ -1,8 +1,8 @@
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
-import GoogleProvider from "next-auth/providers/google";
 import GithubProvider from "next-auth/providers/github";
 import FacebookProvider from "next-auth/providers/facebook";
+import { getAuthSecret } from "@/lib/authSecret";
 
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5000";
 
@@ -17,8 +17,34 @@ export const authOptions: NextAuthOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
         twoFactorCode: { label: "2FA Code", type: "text" },
+        // One-time ticket issued by the backend AFTER it verified a Google identity. NextAuth never trusts Google itself.
+        googleTicket: { label: "Google sign-in ticket", type: "text" },
       },
       async authorize(credentials) {
+        const googleTicket = (credentials as Record<string, string> | undefined)?.googleTicket;
+        if (googleTicket) {
+          let res: Response;
+          try {
+            res = await fetch(`${BACKEND_URL}/api/auth/google/exchange`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ticket: googleTicket }),
+            });
+          } catch {
+            throw new Error("Cannot reach backend server. Please verify backend is running on port 5000.");
+          }
+          const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+          if (!res.ok || !data.success) throw new Error((data.message as string) || "Google sign-in could not be completed.");
+          const gUser = data.user as { id: string; name: string; email: string; role: string; facultyRole?: string | null };
+          return {
+            id: gUser.id,
+            name: gUser.name,
+            email: gUser.email,
+            role: gUser.role as "student" | "faculty" | "mentor" | "industry" | "investor" | "admin" | "super_admin",
+            facultyRole: gUser.facultyRole || null,
+          };
+        }
+
         if (!credentials?.email || !credentials?.password) {
           console.error("[Auth] authorize() — missing email or password");
           return null;
@@ -40,10 +66,33 @@ export const authOptions: NextAuthOptions = {
             }),
           });
         } catch (networkErr: unknown) {
-          // Backend is unreachable (not running, wrong port, etc.)
-          const msg = networkErr instanceof Error ? networkErr.message : String(networkErr);
-          console.error(`[Auth] authorize() — NETWORK ERROR reaching backend at ${BACKEND_URL}: ${msg}`);
-          throw new Error("Cannot reach authentication service. Please try again.");
+          const fallbackUrl = BACKEND_URL.includes("localhost")
+            ? BACKEND_URL.replace("localhost", "127.0.0.1")
+            : BACKEND_URL.replace("127.0.0.1", "localhost");
+
+          try {
+            console.warn(`[Auth] Primary backend URL ${BACKEND_URL} failed, attempting fallback to ${fallbackUrl}`);
+            res = await fetch(`${fallbackUrl}/api/auth/login`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: credentials.email,
+                password: credentials.password,
+                twoFactorCode: (credentials as Record<string, string>).twoFactorCode || "",
+              }),
+            });
+          } catch (fallbackErr: unknown) {
+            const primaryErr = networkErr instanceof Error ? networkErr.message : String(networkErr);
+            const primaryCause = (networkErr as { cause?: Error })?.cause?.message || (networkErr as { cause?: unknown })?.cause;
+            const secondErr = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+            const secondCause = (fallbackErr as { cause?: Error })?.cause?.message || (fallbackErr as { cause?: unknown })?.cause;
+
+            console.error(`[Auth] authorize() — Failed to connect to backend at both ${BACKEND_URL} and ${fallbackUrl}:`, {
+              primary: { error: primaryErr, cause: primaryCause },
+              fallback: { error: secondErr, cause: secondCause },
+            });
+            throw new Error("Cannot reach backend server. Please verify backend is running on port 5000.");
+          }
         }
 
         try {
@@ -53,7 +102,7 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Unexpected response from authentication service.");
         }
 
-        console.log(`[Auth] authorize() — backend status: ${res.status}, success: ${data.success}`);
+        console.log(`[Auth] authorize() — backend status: ${res.status}, success: ${data.success}, message: ${data.message || "none"}`);
 
         if (data.require2FA) {
           throw new Error("REQUIRE_2FA");
@@ -70,19 +119,15 @@ export const authOptions: NextAuthOptions = {
           id: user.id,
           name: user.name,
           email: user.email,
-          role: user.role as any,
+          role: user.role as "student" | "faculty" | "mentor" | "industry" | "investor" | "admin" | "super_admin",
           facultyRole: user.facultyRole || null,
-        } as any;
+        };
       },
     }),
 
     // -----------------------------------------------------------------------
     // OAuth providers — role assignment handled post-login via onboarding flow
     // -----------------------------------------------------------------------
-    GoogleProvider({
-      clientId: process.env.GOOGLE_ID || "dummy_google_id",
-      clientSecret: process.env.GOOGLE_SECRET || "dummy_google_secret",
-    }),
     GithubProvider({
       clientId: process.env.GITHUB_ID || "dummy_github_id",
       clientSecret: process.env.GITHUB_SECRET || "dummy_github_secret",
@@ -107,8 +152,8 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
-        token.role = (user as { role: string }).role as typeof token.role;
-        (token as any).facultyRole = (user as any).facultyRole || null;
+        token.role = user.role;
+        token.facultyRole = user.facultyRole || null;
       }
       return token;
     },
@@ -118,11 +163,11 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         session.user.id = token.id;
         session.user.role = token.role;
-        (session.user as any).facultyRole = (token as any).facultyRole || null;
+        session.user.facultyRole = token.facultyRole || null;
       }
       return session;
     },
   },
 
-  secret: process.env.NEXTAUTH_SECRET || "fallback_secret_for_dev_only",
+  secret: getAuthSecret(),
 };

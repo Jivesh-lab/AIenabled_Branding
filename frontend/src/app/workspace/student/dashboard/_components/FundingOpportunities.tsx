@@ -1,42 +1,32 @@
 import Link from "next/link";
-import { ArrowRight, CalendarClock } from "lucide-react";
+import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { Card, SectionHeading } from "@/components/shared/Surface";
-import { FUNDING_OPPORTUNITIES } from "@/mock/student-dashboard";
 
-/** A preview of the funding page — three opportunities, not the full system. */
+/** One flat, single-row call to action: text on the left, the action aligned to the same centre line on the right. */
 export default function FundingOpportunities() {
   return (
     <section aria-label="Funding opportunities">
-      <SectionHeading title="Funding Opportunities" action={{ label: "View all", href: "/workspace/student/funding" }} />
+      <SectionHeading
+        title="Funding & Grant Schemes"
+        action={{ label: "Explore all schemes", href: "/workspace/student/funding" }}
+      />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {FUNDING_OPPORTUNITIES.map((item) => (
-          <Card key={item.id} interactive className="flex flex-col p-5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-brand-cyan">
-              {item.domain}
-            </p>
-            <h3 className="mt-1.5 text-[15px] font-semibold text-ink">{item.name}</h3>
-            <p className="mt-1 text-[14px] font-semibold text-brand">{item.amount}</p>
+      <Card className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-semibold text-ink">Institutional Incubation &amp; Seed Grants</h3>
+          <p className="mt-0.5 max-w-2xl text-[13px] text-muted-ink">
+            DST NIDHI, MeitY TIDE 2.0, institutional seed funds and corporate prototype grants for DBIT researcher innovators.
+          </p>
+        </div>
 
-            <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
-              <p className="flex items-center gap-1.5 text-[12px] text-muted-ink">
-                <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
-                {item.deadline}
-              </p>
-              <Link
-                href={item.href}
-                className="group inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand transition-colors duration-150 hover:text-brand-cyan"
-              >
-                View
-                <ArrowRight
-                  className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </Link>
-            </div>
-          </Card>
-        ))}
-      </div>
+        <Link
+          href="/workspace/student/funding"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-lg bg-brand px-4 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-1 sm:self-auto"
+        >
+          View Funding Schemes
+          <ArrowRightIcon className="size-3.5" aria-hidden="true" />
+        </Link>
+      </Card>
     </section>
   );
 }

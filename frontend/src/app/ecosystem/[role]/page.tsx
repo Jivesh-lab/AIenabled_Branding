@@ -1,4 +1,5 @@
 import Link from "next/link";
+import DbitLogo from "@/components/shared/DbitLogo";
 import { ArrowRight, CheckCircle2, ChevronLeft, ClipboardList, Compass, Users } from "lucide-react";
 
 const roles = {
@@ -18,9 +19,9 @@ const roles = {
   },
   "faculty-volunteers": {
     label: "Faculty Volunteers",
-    title: "Give every student a better next step.",
+    title: "Give every researcher a better next step.",
     description: "A lightweight space to discover projects where your expertise can create immediate progress.",
-    tasks: ["Browse student projects", "Offer structured feedback", "Join a review group", "Recommend a resource"],
+    tasks: ["Browse researcher projects", "Offer structured feedback", "Join a review group", "Recommend a resource"],
     metrics: [["18", "Projects needing input"], ["07", "Open requests"], ["05", "Suggested resources"]],
   },
   "industry-guides": {
@@ -43,5 +44,5 @@ export default async function EcosystemRolePage({ params }: { params: Promise<{ 
   const { role } = await params;
   const content = roles[role as keyof typeof roles] ?? roles["research-product-owners"];
 
-  return <main className="ecosystem-preview"><header className="ecosystem-header"><Link className="ecosystem-logo" href="/">AAI–DBITIC <span>Preview</span></Link><Link className="ecosystem-back" href="/"><ChevronLeft size={15} /> Back to landing page</Link></header><section className="ecosystem-hero"><div><p className="ecosystem-kicker">ROLE WORKSPACE / DEMO</p><h1>{content.title}</h1><p>{content.description}</p><div className="ecosystem-actions"><Link className="ecosystem-primary" href="/signup">Create account <ArrowRight size={15} /></Link><Link className="ecosystem-secondary" href="/login">Sign in</Link></div></div><div className="ecosystem-orb"><Compass size={42} /><span>AAI–DBITIC<br />ecosystem</span></div></section><section className="ecosystem-body"><div className="ecosystem-role"><span className="ecosystem-role-icon"><Users size={18} /></span><div><p className="ecosystem-kicker">YOUR PATHWAY</p><h2>{content.label}</h2></div></div><div className="ecosystem-metrics">{content.metrics.map(([value, label]) => <div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div><div className="ecosystem-columns"><div><p className="ecosystem-kicker">START HERE</p><h2>A focused workspace<br />for your next move.</h2><p className="ecosystem-muted">This is a working preview of the role experience. Authentication and backend data can be connected to each action when the workflow is finalized.</p></div><div className="ecosystem-task-list">{content.tasks.map((task) => <div key={task}><CheckCircle2 size={17} /><span>{task}</span><ArrowRight size={15} /></div>)}</div></div><div className="ecosystem-notice"><ClipboardList size={19} /><span>Demo workspace: sample data is shown until the live ecosystem workflows are connected.</span></div></section></main>;
+  return <main className="ecosystem-preview"><header className="ecosystem-header"><DbitLogo variant="full" size="md" theme="dark" href="/" subtitle="Incubation Centre · Preview" className="ecosystem-logo" /><Link className="ecosystem-back" href="/"><ChevronLeft size={15} /> Back to landing page</Link></header><section className="ecosystem-hero"><div><p className="ecosystem-kicker">ROLE WORKSPACE / DEMO</p><h1>{content.title}</h1><p>{content.description}</p><div className="ecosystem-actions"><Link className="ecosystem-primary" href="/signup">Create account <ArrowRight size={15} /></Link><Link className="ecosystem-secondary" href="/login">Sign in</Link></div></div><div className="ecosystem-orb"><Compass size={42} /><span>DBIT<br />Incubation Centre</span></div></section><section className="ecosystem-body"><div className="ecosystem-role"><span className="ecosystem-role-icon"><Users size={18} /></span><div><p className="ecosystem-kicker">YOUR PATHWAY</p><h2>{content.label}</h2></div></div><div className="ecosystem-metrics">{content.metrics.map(([value, label]) => <div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div><div className="ecosystem-columns"><div><p className="ecosystem-kicker">START HERE</p><h2>A focused workspace<br />for your next move.</h2><p className="ecosystem-muted">This is a working preview of the role experience. Authentication and backend data can be connected to each action when the workflow is finalized.</p></div><div className="ecosystem-task-list">{content.tasks.map((task) => <div key={task}><CheckCircle2 size={17} /><span>{task}</span><ArrowRight size={15} /></div>)}</div></div><div className="ecosystem-notice"><ClipboardList size={19} /><span>Demo workspace: sample data is shown until the live ecosystem workflows are connected.</span></div></section></main>;
 }

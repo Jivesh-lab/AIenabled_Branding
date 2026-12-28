@@ -1,93 +1,103 @@
-import { cn } from "@/lib/utils";
-import { ArrowRight, MessageSquare, Calendar } from "lucide-react";
+"use client";
 
-const MENTEES = [
-  {
-    id: "m1",
-    startup: "HealthFlow AI",
-    founders: "Riya P. & Amit S.",
-    stage: "MVP Validation",
-    health: "on_track",
-    lastInteraction: "2 days ago",
-  },
-  {
-    id: "m2",
-    startup: "EcoCharge Solutions",
-    founders: "Sarah K.",
-    stage: "Prototyping",
-    health: "needs_attention",
-    lastInteraction: "1 week ago",
-  },
-  {
-    id: "m3",
-    startup: "FinTrack",
-    founders: "John D.",
-    stage: "Idea Phase",
-    health: "on_track",
-    lastInteraction: "3 days ago",
-  },
-];
+import Link from "next/link";
+import { CalendarDaysIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
+import { StatusBadge } from "@/components/shared/Surface";
+import { cleanName } from "@/lib/displayName";
+import type { StatusTone } from "@/types/status";
+import { formatShortDate } from "@/lib/formatDate";
+import { useApiList } from "@/lib/useApiList";
+import PanelCard, { PanelMessage } from "@/components/shared/PanelCard";
+import { PanelRowsSkeleton } from "./DashboardSkeleton";
+
+interface MenteeItem {
+  id: string;
+  startup: string;
+  lead: string;
+  stage: string;
+  health: "On Track" | "Needs Attention" | "At Risk";
+  updated?: string;
+}
+
+const HEALTH_TONE: Record<MenteeItem["health"], StatusTone> = {
+  "On Track": "success",
+  "Needs Attention": "attention",
+  "At Risk": "danger",
+};
+
+/** How many mentees the dashboard previews; the full list is on My Mentees. */
+const PREVIEW = 5;
+
+interface ProjectRecord {
+  id?: string;
+  _id?: string;
+  title?: string;
+  leadStudent?: string;
+  teamMembers?: string[];
+  stage?: string;
+  trl?: number;
+  health?: string;
+  updatedAt?: string;
+}
+
+function toItems(records: unknown[]): MenteeItem[] {
+  return (records as ProjectRecord[]).map((p, i) => ({
+    id: p.id || p._id || `mentee-${i}`,
+    startup: p.title || "Untitled project",
+    lead: cleanName(p.leadStudent || p.teamMembers?.[0] || "Researcher"),
+    stage: p.stage || `TRL ${p.trl || 1}`,
+    health: p.health === "At Risk" || p.health === "Needs Attention" ? p.health : "On Track",
+    updated: formatShortDate(p.updatedAt),
+  }));
+}
+
+const ghostButton =
+  "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-[13px] font-medium text-ink transition-colors hover:bg-nav-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40";
 
 export default function AssignedMentees() {
+  const { items, loading, failed, reload } = useApiList("/api/faculty/projects", toItems);
+  const shown = items.slice(0, PREVIEW);
+
   return (
-    <div className="flex flex-col rounded-[12px] border border-line bg-white shadow-sm shadow-slate-200/50">
-      <div className="flex items-center justify-between border-b border-line px-5 py-4">
-        <div>
-          <h2 className="text-[15px] font-semibold text-ink">Assigned Mentees</h2>
-          <p className="mt-0.5 text-[13px] text-muted-ink">Startups you are currently advising.</p>
-        </div>
-        <button type="button" className="text-[13px] font-medium text-brand hover:underline">
-          View all
-        </button>
-      </div>
-
-      <div className="flex flex-col">
-        {MENTEES.map((mentee, i) => (
-          <div
-            key={mentee.id}
-            className={cn(
-              "flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between",
-              i !== MENTEES.length - 1 && "border-b border-line"
-            )}
-          >
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-[14px] font-semibold text-ink">{mentee.startup}</h3>
-                <span
-                  className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider",
-                    mentee.health === "on_track"
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-amber-50 text-amber-700"
-                  )}
-                >
-                  {mentee.health === "on_track" ? "On Track" : "Needs Attention"}
-                </span>
+    <PanelCard
+      title="Assigned Mentees"
+      description="Startups and projects you are currently advising."
+      action={{ label: items.length > PREVIEW ? `View all (${items.length})` : "View all", href: "/workspace/mentor/mentees" }}
+    >
+      {loading ? (
+        <PanelRowsSkeleton rows={4} withActions />
+      ) : failed ? (
+        <PanelMessage onRetry={() => void reload()}>We couldn&apos;t load your mentees right now.</PanelMessage>
+      ) : items.length === 0 ? (
+        <PanelMessage>No mentees are assigned to you yet.</PanelMessage>
+      ) : (
+        <ul className="divide-y divide-line">
+          {shown.map((mentee) => (
+            <li key={mentee.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h3 className="text-[14px] font-semibold leading-snug text-ink">{mentee.startup}</h3>
+                  <StatusBadge label={mentee.health} tone={HEALTH_TONE[mentee.health]} />
+                </div>
+                <p className="mt-1 truncate text-[13px] text-muted-ink">
+                  {mentee.lead} · {mentee.stage}
+                  {mentee.updated && <> · Updated {mentee.updated}</>}
+                </p>
               </div>
-              <p className="mt-1 text-[13px] text-muted-ink">
-                {mentee.founders} &bull; {mentee.stage} &bull; Active {mentee.lastInteraction}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-[12px] font-medium text-ink transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
-              >
-                <MessageSquare className="size-3.5" />
-                Message
-              </button>
-              <button
-                type="button"
-                className="flex h-8 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-[12px] font-medium text-ink transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
-              >
-                <Calendar className="size-3.5" />
-                Schedule
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Link href="/workspace/mentor/mentees" className={ghostButton}>
+                  View
+                  <ArrowRightIcon className="size-3.5" aria-hidden="true" />
+                </Link>
+                <Link href="/workspace/mentor/schedule" className={ghostButton}>
+                  <CalendarDaysIcon className="size-3.5" aria-hidden="true" />
+                  Schedule
+                </Link>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </PanelCard>
   );
 }

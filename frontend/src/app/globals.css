@@ -40,6 +40,12 @@
   --color-dark-text: #F1F5F9;
   --color-dark-muted: #94A3B8;
 
+  /* Role-Specific Identifiers */
+  --color-role-student: #087E8B;
+  --color-role-mentor: #2D6A4F;
+  --color-role-investor: #92400E;
+  --color-role-admin: #3730A3;
+
   /* Semantic state colours - state only, never decoration */
   --color-success: #10B981;          /* APPROVED */
   --color-danger: #EF4444;           /* REJECTED, validation errors */
@@ -195,6 +201,27 @@
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+
+/* ---------------------------------------------------------------------------
+   Loading motion. Indeterminate on purpose: we never show a made-up percentage.
+   Reduced-motion users get a static bar instead of movement.
+   ------------------------------------------------------------------------- */
+
+/* Student portal: no visible scrollbars anywhere (page, sidebar, drawers, tabs, lists). Scrolling still works. */
+html:has(.student-portal),
+.student-portal,
+.student-portal * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html:has(.student-portal)::-webkit-scrollbar,
+.student-portal::-webkit-scrollbar,
+.student-portal *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 
 /* ---------------------------------------------------------------------------
    Loading motion. Indeterminate on purpose: we never show a made-up percentage.

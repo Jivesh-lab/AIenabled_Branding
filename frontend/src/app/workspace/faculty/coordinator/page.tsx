@@ -1,16 +1,13 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { useState, useMemo, useEffect } from "react";
 import PageContainer from "@/components/shared/PageContainer";
-import { Card, StatusBadge, ProgressBar } from "@/components/shared/Surface";
+import { FacultyTabContentSkeleton } from "@/components/shared/loading/facultySkeletons";
+import { Card, KpiCard, SectionDivider, StatusBadge, ProgressBar } from "@/components/shared/Surface";
 import { toast } from "sonner";
+import type { StatusTone } from "@/types/status";
 import {
-  INITIAL_PROJECTS,
-  INITIAL_MENTOR_REQUESTS,
-  INITIAL_MEETINGS,
-  INITIAL_TASKS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_AUDIT_LOGS,
   IncubationProject,
   MentorAllocationRequest,
   FacultyMeeting,
@@ -45,18 +42,64 @@ import {
   Lock,
   ArrowRight
 } from "lucide-react";
+import Link from "next/link";
+import { MEETING_LABEL, PATHWAY_LABEL, REQUEST_LABEL, formatLocal, type MentorshipMetrics } from "@/lib/mentorship";
+
+interface MentorEngagement {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  pathway: string;
+  status: string;
+  meetingStatus: string;
+  mentor: { id: string; name: string };
+  student: { id: string | null; name: string };
+  requestedAt: string;
+  dueAt: string;
+  awaiting: string | null;
+  meeting: {
+    id: string;
+    status: string | null;
+    startUtc: string | null;
+    endUtc: string | null;
+    proposedStartUtc: string | null;
+    proposedEndUtc: string | null;
+    pendingChange?: { startUtc: string; endUtc: string; byRole: string; reason?: string } | null;
+  } | null;
+  allocation: { id: string; status: string; mentorName?: string | null; activatedAt?: string | null } | null;
+  approval: { id: string; status: string; decidedAt?: string | null; comment?: string } | null;
+}
+
+function engagementBadge(item: MentorEngagement): { label: string; tone: StatusTone } {
+  if (item.allocation) return { label: "Active allocation", tone: "success" };
+  if (item.status === "accepted") return { label: "Awaiting your approval", tone: "attention" };
+  const meeting = item.meeting?.status ? MEETING_LABEL[item.meeting.status] : null;
+  if (meeting && ["awaiting_student_confirmation", "awaiting_mentor_confirmation", "reschedule_requested", "meeting_confirmed"].includes(item.meeting?.status || "")) return meeting;
+  return REQUEST_LABEL[item.status] || { label: item.status.replace(/_/g, " "), tone: "neutral" };
+}
+
+const AWAITING_LABEL: Record<string, string> = {
+  mentor: "Mentor",
+  student: "Founder",
+  coordinator: "Coordinator (you)",
+  "both parties": "Both parties",
+};
 
 export default function FacultyCoordinatorPage() {
-  const [projects, setProjects] = useState<IncubationProject[]>(INITIAL_PROJECTS);
-  const [mentorRequests, setMentorRequests] = useState<MentorAllocationRequest[]>(INITIAL_MENTOR_REQUESTS);
-  const [meetings, setMeetings] = useState<FacultyMeeting[]>(INITIAL_MEETINGS);
-  const [tasks, setTasks] = useState<FacultyTask[]>(INITIAL_TASKS);
-  const [auditLogs, setAuditLogs] = useState<AuditHistoryItem[]>(INITIAL_AUDIT_LOGS);
+  const { data: session } = useSession();
+  const me = (session?.user?.name || "Faculty").replace(/\s*\([^)]*\)\s*$/, "");
+  const [projects, setProjects] = useState<IncubationProject[]>([]);
+  const [mentorRequests, setMentorRequests] = useState<MentorAllocationRequest[]>([]);
+  const [meetings, setMeetings] = useState<FacultyMeeting[]>([]);
+  const [tasks, setTasks] = useState<FacultyTask[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditHistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
-  const [activeTab, setActiveTab] = useState<"governance" | "mentors" | "volunteers" | "reviews" | "audit">("governance");
+  const [activeTab, setActiveTab] = useState<"governance" | "mentors" | "engagements" | "volunteers" | "reviews" | "audit">("governance");
 
   // Modals
   const [selectedProject, setSelectedProject] = useState<IncubationProject | null>(null);
@@ -78,33 +121,43 @@ export default function FacultyCoordinatorPage() {
   const [scheduleTime, setScheduleTime] = useState("14:30");
   const [scheduleAgenda, setScheduleAgenda] = useState("Evaluate TRL prototype progression against DST benchmark metrics.");
 
-  // Volunteer Roster
-  const [volunteers, setVolunteers] = useState([
-    {
-      id: "fac-vol-1",
-      name: "Prof. Ananya Sen",
-      dept: "Computer Science & AI",
-      activeProjects: 3,
-      specialization: "Applied ML, AgriTech, Edge Vision",
-      workloadStatus: "Optimal",
-    },
-    {
-      id: "fac-vol-2",
-      name: "Prof. Rajiv Menon",
-      dept: "Electronics & Embedded Systems",
-      activeProjects: 1,
-      specialization: "IoT Sensor Fusion, Firmware, Water Quality",
-      workloadStatus: "Available",
-    },
-    {
-      id: "fac-vol-3",
-      name: "Dr. Sandeep Kulkarni",
-      dept: "Mechanical & Materials Tech",
-      activeProjects: 2,
-      specialization: "Biopolymers, Finite Element Analysis",
-      workloadStatus: "Optimal",
-    },
-  ]);
+  // Volunteer roster: real volunteer faculty accounts with their real workload
+  const [volunteers, setVolunteers] = useState<{ id: string; name: string; dept: string; activeProjects: number; specialization: string; workloadStatus: string }[]>([]);
+  useEffect(() => {
+    fetch("/api/backend/faculty/volunteers", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setVolunteers(Array.isArray(j?.data) ? j.data : []))
+      .catch(() => setVolunteers([]));
+  }, []);
+
+  // Two-pathway mentorship engagements for the coordinator's own startups.
+  const [engagements, setEngagements] = useState<MentorEngagement[]>([]);
+  const [engagementMetrics, setEngagementMetrics] = useState<MentorshipMetrics | null>(null);
+  const [engagementsLoading, setEngagementsLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    async function loadEngagements() {
+      try {
+        const [rowsRes, metricsRes] = await Promise.all([
+          fetch("/api/backend/faculty/mentor-requests", { cache: "no-store" }),
+          fetch("/api/backend/faculty/mentor-workflow/metrics", { cache: "no-store" }),
+        ]);
+        const rows = rowsRes.ok ? await rowsRes.json() : null;
+        const metricsBody = metricsRes.ok ? await metricsRes.json() : null;
+        if (!alive) return;
+        setEngagements(Array.isArray(rows?.data) ? rows.data : []);
+        setEngagementMetrics(metricsBody?.data || null);
+      } catch {
+        if (alive) setEngagements([]);
+      } finally {
+        if (alive) setEngagementsLoading(false);
+      }
+    }
+    void loadEngagements();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Load live data from Express backend & MongoDB on mount
   useEffect(() => {
@@ -113,12 +166,16 @@ export default function FacultyCoordinatorPage() {
       try {
         const res = await fetchFacultyOverview();
         if (!isMounted) return;
-        if (res.projects && res.projects.length > 0) setProjects(res.projects);
-        if (res.mentorRequests && res.mentorRequests.length > 0) setMentorRequests(res.mentorRequests);
-        if (res.meetings && res.meetings.length > 0) setMeetings(res.meetings);
-        if (res.tasks && res.tasks.length > 0) setTasks(res.tasks);
+        setProjects(res.projects || []);
+        setMentorRequests(res.mentorRequests || []);
+        setMeetings(res.meetings || []);
+        setTasks(res.tasks || []);
       } catch (err) {
-        console.warn("[Coordinator] Backend fetch notice:", err);
+        if (isMounted) {
+          setLoadError(err instanceof Error ? err.message : "Unable to load coordinator data.");
+        }
+      } finally {
+        if (isMounted) setLoading(false);
       }
     }
     loadData();
@@ -176,7 +233,7 @@ export default function FacultyCoordinatorPage() {
 
     const log: AuditHistoryItem = {
       id: `aud-${Date.now()}`,
-      actor: "Dr. K. R. Raman",
+      actor: me,
       role: "coordinator",
       action: isApproval ? "AUTHORIZE_MENTOR" : "REJECT_MENTOR",
       target: `Project #${decisionModalItem.projectId}`,
@@ -212,7 +269,7 @@ export default function FacultyCoordinatorPage() {
       title: scheduleTitle,
       projectId: scheduleProjectId,
       projectTitle: proj?.title || "Incubation Project",
-      participants: ["Dr. K. R. Raman (Coordinator)", proj?.assignedVolunteerName || "Volunteer", proj?.leadStudent || "Student"],
+      participants: [`${me} (Coordinator)`, proj?.assignedVolunteerName || "Volunteer", proj?.leadStudent || "Researcher"],
       date: scheduleDate,
       startTime: scheduleTime,
       durationMinutes: 45,
@@ -253,11 +310,14 @@ export default function FacultyCoordinatorPage() {
   return (
     <PageContainer
       title="Faculty Coordinator Control Center"
-      description="Executive governance, mentor allocation authorizations, volunteer assignments, and cohort milestone compliance for DBITIC Incubation."
+      description="Executive governance, mentor allocation authorizations, volunteer assignments, and cohort milestone compliance for DBIT Incubation Centre."
     >
       <div className="space-y-6">
+        {loadError && <div className="rounded-xl border border-line bg-canvas p-4 text-center"><AlertTriangle className="size-6 text-brand mx-auto mb-1" /><p className="text-sm font-semibold text-ink">Unable to load coordinator data</p><p className="text-xs text-muted-ink mt-1">{loadError}</p></div>}
+        {!loading && !loadError && projects.length === 0 && mentorRequests.length === 0 && meetings.length === 0 && tasks.length === 0 && <div className="rounded-xl border border-line bg-canvas p-6 text-center text-sm text-muted-ink">No coordinator data is available in the database yet.</div>}
         {/* Coordinator Identity Banner */}
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-brand-deep via-brand to-brand/90 text-white shadow-sm border border-brand/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <SectionDivider label="Faculty Coordinator" />
+        <div className="p-5 rounded-2xl border border-brand/30 bg-brand-deep text-white shadow-[0_8px_24px_rgba(16,27,53,0.12)] flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="size-12 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
               <ShieldCheck className="size-7 text-brand-cyan" />
@@ -271,9 +331,9 @@ export default function FacultyCoordinatorPage() {
                   Faculty Coordinator
                 </span>
               </div>
-              <h1 className="text-xl font-bold text-white mt-0.5">Dr. K. R. Raman</h1>
+              <h1 className="text-xl font-bold text-white mt-0.5">{me}</h1>
               <p className="text-xs text-blue-100/80">
-                Institutional Lead · Don Bosco Institute of Technology Incubation Centre (DBITIC)
+                Institutional Lead · Don Bosco Institute of Technology Incubation Centre (DBIT)
               </p>
             </div>
           </div>
@@ -295,34 +355,26 @@ export default function FacultyCoordinatorPage() {
         </div>
 
         {/* Governance KPI Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+        <SectionDivider label="Governance at a glance" />
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 lg:gap-5">
           {[
-            { label: "Supervised Projects", val: metrics.governedProjects, sub: "Active Cohort", icon: FolderGit2, color: "bg-brand/10 text-brand" },
-            { label: "Pending Decisions", val: metrics.pendingDecisions, sub: "Mentor Requests", icon: Sparkles, color: "bg-amber-50 text-amber-700" },
-            { label: "At Risk Cohort", val: metrics.atRiskProjects, sub: "Overdue Milestones", icon: AlertTriangle, color: "bg-red-50 text-danger" },
-            { label: "Scheduled Reviews", val: metrics.upcomingReviews, sub: "Next 30 Days", icon: CalendarDays, color: "bg-indigo-50 text-indigo-700" },
-            { label: "Active Volunteers", val: metrics.activeVolunteers, sub: "Supervising Faculty", icon: Users2, color: "bg-emerald-50 text-emerald-700" },
+            { label: "Supervised Projects", val: metrics.governedProjects, sub: "Active Cohort", icon: FolderGit2, accent: "brand" as const },
+            { label: "Pending Decisions", val: metrics.pendingDecisions, sub: "Mentor Requests", icon: Sparkles, accent: "brand-cyan" as const },
+            { label: "At Risk Cohort", val: metrics.atRiskProjects, sub: "Overdue Milestones", icon: AlertTriangle, accent: "brand-gold" as const },
+            { label: "Scheduled Reviews", val: metrics.upcomingReviews, sub: "Next 30 Days", icon: CalendarDays, accent: "brand" as const },
+            { label: "Active Volunteers", val: metrics.activeVolunteers, sub: "Supervising Faculty", icon: Users2, accent: "brand" as const },
           ].map((kpi) => (
-            <Card key={kpi.label} className="p-3.5 border border-line bg-white shadow-2xs">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-[11px] font-semibold text-muted-ink">{kpi.label}</p>
-                  <p className="text-2xl font-black text-ink mt-1 tracking-tight">{kpi.val}</p>
-                  <p className="text-[10px] text-muted-ink mt-0.5">{kpi.sub}</p>
-                </div>
-                <div className={`p-2 rounded-lg ${kpi.color}`}>
-                  <kpi.icon className="size-4" />
-                </div>
-              </div>
-            </Card>
+            <KpiCard key={kpi.label} label={kpi.label} value={String(kpi.val)} sub={kpi.sub} icon={kpi.icon} accent={kpi.accent} />
           ))}
         </div>
 
         {/* Section Navigation Tabs */}
+        <SectionDivider label="Workspace navigation" />
         <div className="flex items-center gap-1.5 border-b border-line overflow-x-auto pb-1 scrollbar-none">
           {[
             { id: "governance", label: "Cohort Portfolio", icon: FolderGit2, count: projects.length },
             { id: "mentors", label: "Mentor Approvals Queue", icon: Sparkles, count: metrics.pendingDecisions },
+            { id: "engagements", label: "Mentorship Engagements", icon: Users2, count: engagementMetrics?.awaitingCoordinator ?? 0 },
             { id: "volunteers", label: "Volunteer Workload & Assignments", icon: Users2, count: volunteers.length },
             { id: "reviews", label: "Scheduled Reviews", icon: CalendarDays, count: meetings.length },
             { id: "audit", label: "Audit & Governance Trail", icon: Clock },
@@ -356,14 +408,16 @@ export default function FacultyCoordinatorPage() {
         </div>
 
         {/* TAB 1: COHORT PORTFOLIO & RISK OVERSIGHT */}
-        {activeTab === "governance" && (
+        {loading && <FacultyTabContentSkeleton />}
+
+        {!loading && activeTab === "governance" && (
           <div className="space-y-4 animate-in fade-in duration-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-white border border-line">
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-ink" />
                 <input
                   type="text"
-                  placeholder="Search project, lead student, domain..."
+                  placeholder="Search project, lead researcher, domain..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="pl-8 pr-3 py-1.5 text-xs border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/30 w-64 bg-canvas/30"
@@ -408,17 +462,11 @@ export default function FacultyCoordinatorPage() {
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-canvas border border-line text-ink uppercase">
                             {proj.domain}
                           </span>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                              proj.health === "On Track"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : proj.health === "Needs Attention"
-                                ? "bg-amber-50 text-amber-700"
-                                : "bg-red-50 text-danger"
-                            }`}
-                          >
-                            {proj.health}
-                          </span>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${proj.health === "On Track" ? "bg-brand-soft text-brand border-brand/30" : proj.health === "Needs Attention" ? "bg-brand-gold-soft text-brand-gold-ink border-brand-gold/30" : "bg-red-50 text-red-700 border-red-200"}`}
+                            >
+                              {proj.health}
+                            </span>
                         </div>
                         <span className="text-xs font-bold text-muted-ink">{proj.stage}</span>
                       </div>
@@ -428,7 +476,7 @@ export default function FacultyCoordinatorPage() {
 
                       <div className="mt-3.5 p-3 rounded-lg bg-canvas/40 border border-line text-xs space-y-1.5">
                         <div className="flex justify-between text-muted-ink">
-                          <span>Student Lead:</span>
+                          <span>Researcher Lead:</span>
                           <strong className="text-ink">{proj.leadStudent} ({proj.rollNumber})</strong>
                         </div>
                         <div className="flex justify-between text-muted-ink">
@@ -437,7 +485,7 @@ export default function FacultyCoordinatorPage() {
                         </div>
                         <div className="flex justify-between text-muted-ink">
                           <span>Allocated Mentor:</span>
-                          <strong className="text-emerald-700">{proj.allocatedMentorName || "Pending Allocation"}</strong>
+                          <strong className="text-brand">{proj.allocatedMentorName || "Unassigned"}</strong>
                         </div>
                       </div>
                     </div>
@@ -457,15 +505,15 @@ export default function FacultyCoordinatorPage() {
         )}
 
         {/* TAB 2: MENTOR DECISION QUEUE */}
-        {activeTab === "mentors" && (
+        {!loading && activeTab === "mentors" && (
           <div className="space-y-4 animate-in fade-in duration-200">
-            <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
-              <ShieldCheck className="size-4.5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-brand-gold-soft border border-brand-gold/30 text-xs text-brand-gold-ink flex items-start gap-2.5">
+              <ShieldCheck className="size-4.5 text-brand-gold-ink shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold">Official Governance Authorization Gate</p>
-                <p className="text-amber-900/80 mt-0.5">
+                <p className="font-bold text-brand-gold-ink">Official Governance Authorization Gate</p>
+                <p className="text-brand-gold-ink/80 mt-0.5">
                   Only the Faculty Coordinator possesses legal and institutional authority to issue appointment letters
-                  and finalize mentor allocations for student startups.
+                  and finalize mentor allocations for researcher startups.
                 </p>
               </div>
             </div>
@@ -506,12 +554,12 @@ export default function FacultyCoordinatorPage() {
                       </div>
 
                       {req.recommendedMentorName && (
-                        <div className="p-2.5 rounded-lg bg-emerald-50/60 border border-emerald-100 text-xs text-emerald-950 mt-2">
+                        <div className="p-2.5 rounded-lg bg-brand-soft border border-brand/30 text-xs text-brand-deep mt-2">
                           <p className="font-bold flex items-center gap-1.5">
-                            <Sparkles className="size-3.5 text-emerald-600" />
+                            <Sparkles className="size-3.5 text-brand" />
                             Nominated Mentor: {req.recommendedMentorName} ({req.recommendedMentorOrg || "Industry Lead"})
                           </p>
-                          <p className="text-[11px] text-emerald-800 mt-0.5">
+                          <p className="text-[11px] text-brand-deep/80 mt-0.5">
                             Nominated by Volunteer: <strong>{req.recommendedByVolunteerName}</strong>
                           </p>
                         </div>
@@ -527,28 +575,28 @@ export default function FacultyCoordinatorPage() {
                     <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-line">
                       {req.status !== "approved" && req.status !== "allocated" && req.status !== "rejected" ? (
                         <>
-                          <button
-                            onClick={() => {
-                              setDecisionModalItem(req);
-                              setDecisionType("approve");
-                              setAssignedMentorName(req.recommendedMentorName || "");
-                            }}
-                            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-2xs"
-                          >
-                            Authorize Mentor
-                          </button>
-                          <button
-                            onClick={() => {
-                              setDecisionModalItem(req);
-                              setDecisionType("reject");
-                            }}
-                            className="px-3.5 py-1.5 rounded-lg border border-red-200 text-danger hover:bg-red-50 text-xs font-bold transition-colors"
-                          >
-                            Reject
-                          </button>
+                            <button
+                              onClick={() => {
+                                setDecisionModalItem(req);
+                                setDecisionType("approve");
+                                setAssignedMentorName(req.recommendedMentorName || "");
+                              }}
+                              className="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-white text-xs font-bold transition-colors shadow-xs"
+                            >
+                              Authorize Mentor
+                            </button>
+                            <button
+                              onClick={() => {
+                                setDecisionModalItem(req);
+                                setDecisionType("reject");
+                              }}
+                              className="px-3.5 py-1.5 rounded-lg border border-line bg-white text-ink hover:bg-red-50 hover:border-red-300 hover:text-red-700 text-xs font-bold transition-colors"
+                            >
+                              Reject
+                            </button>
                         </>
                       ) : (
-                        <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-lg">
+                        <span className="text-xs font-semibold text-brand bg-brand-soft px-3 py-1 rounded-lg border border-brand/30">
                           Decision Finalized
                         </span>
                       )}
@@ -560,8 +608,106 @@ export default function FacultyCoordinatorPage() {
           </div>
         )}
 
+        {/* MENTORSHIP ENGAGEMENTS (two-pathway) */}
+        {!loading && activeTab === "engagements" && (
+          <div className="space-y-4 animate-in fade-in duration-200">
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-brand/30 bg-brand-soft p-4 text-xs text-brand-deep">
+              <div className="flex items-start gap-2.5">
+                <Sparkles className="mt-0.5 size-4 shrink-0" />
+                <div>
+                  <p className="font-bold">Mentor engagement oversight</p>
+                  <p className="mt-0.5 text-brand-deep/80">
+                    Founders request a mentor (AI-recommended or chosen from the directory). The mentor proposes a meeting, the founder confirms it, and the formal allocation appears in your approvals queue. No mentor is allocated before all three happen.
+                  </p>
+                </div>
+              </div>
+              <Link href="/workspace/faculty/dashboard" className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[11.5px] font-bold text-brand-deep shadow-xs hover:bg-canvas">
+                Open approvals <ChevronRight className="size-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-6">
+              {[
+                { label: "Requests", value: engagementMetrics?.total ?? engagements.length },
+                { label: "With mentor", value: engagementMetrics?.awaitingMentor ?? 0 },
+                { label: "With founder", value: engagementMetrics?.awaitingStudent ?? 0 },
+                { label: "Your approval", value: engagementMetrics?.awaitingCoordinator ?? 0 },
+                { label: "Active mentors", value: engagementMetrics?.activeAllocations ?? 0 },
+                { label: "Confirmed meetings", value: engagementMetrics?.confirmedMeetings ?? 0 },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-xl border border-line bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted-ink">{stat.label}</p>
+                  <p className="mt-0.5 text-[20px] font-black leading-tight text-ink">{stat.value}</p>
+                </div>
+              ))}
+            </div>
+
+            {engagementsLoading ? (
+              <FacultyTabContentSkeleton />
+            ) : engagements.length === 0 ? (
+              <Card className="p-6 text-center">
+                <p className="text-sm font-bold text-ink">No mentorship engagements yet</p>
+                <p className="mt-1 text-xs text-muted-ink">When a founder on one of your startups requests a mentor, it will appear here with its meeting state.</p>
+              </Card>
+            ) : (
+              <div className="space-y-3">
+                {engagements.map((item) => {
+                  const badge = engagementBadge(item);
+                  const meeting = item.meeting;
+                  const confirmed = meeting?.status === "meeting_confirmed" || meeting?.status === "meeting_completed";
+                  return (
+                    <Card key={item.id} className="p-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge label={badge.label} tone={badge.tone} />
+                        <span className="text-sm font-bold text-ink">{item.projectTitle}</span>
+                        <span className="text-[11.5px] text-muted-ink">
+                          {item.student?.name || "Founder"} → {item.mentor?.name || "Mentor"}
+                        </span>
+                        <span className="ml-auto rounded border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-semibold text-muted-ink">
+                          {PATHWAY_LABEL[item.pathway] || item.pathway}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-muted-ink">
+                        <span>Requested {formatLocal(item.requestedAt)}</span>
+                        {item.awaiting && <span className="font-semibold text-ink">Waiting on: {AWAITING_LABEL[item.awaiting] || item.awaiting}</span>}
+                        {item.approval && <span>Approval: {item.approval.status}{item.approval.comment ? ` — ${item.approval.comment}` : ""}</span>}
+                      </div>
+
+                      {meeting && (
+                        <div className="mt-2 rounded-lg border border-line bg-canvas/50 px-3 py-2 text-[12px]">
+                          <span className="font-semibold text-ink">{confirmed ? "Confirmed meeting" : "Proposed meeting"}: </span>
+                          {formatLocal(confirmed ? meeting.startUtc : meeting.proposedStartUtc || meeting.startUtc)}
+                          {meeting.pendingChange && (
+                            <span className="ml-1 text-amber-800">
+                              · change requested by {meeting.pendingChange.byRole} for {formatLocal(meeting.pendingChange.startUtc)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {item.allocation && (
+                        <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] font-semibold text-emerald-800">
+                          Allocated to {item.allocation.mentorName || item.mentor?.name} on {formatLocal(item.allocation.activatedAt)}. The Workflow Agent has been told to onboard the founder.
+                        </div>
+                      )}
+
+                      {item.status === "accepted" && !item.allocation && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+                          <span className="font-semibold">The mentor and founder confirmed a meeting. Your approval is the final step.</span>
+                          <Link href="/workspace/faculty/dashboard" className="font-bold underline underline-offset-2">Review in approvals</Link>
+                        </div>
+                      )}
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* TAB 3: VOLUNTEER WORKLOAD & ASSIGNMENTS */}
-        {activeTab === "volunteers" && (
+        {!loading && activeTab === "volunteers" && (
           <div className="space-y-4 animate-in fade-in duration-200">
             <div className="flex items-center justify-between">
               <div>
@@ -588,7 +734,7 @@ export default function FacultyCoordinatorPage() {
                   </p>
 
                   <div className="flex items-center justify-between pt-2 border-t border-line text-[11px] text-muted-ink">
-                    <span>Workload: <strong className="text-emerald-700">{v.workloadStatus}</strong></span>
+                    <span>Workload: <strong className="text-brand">{v.workloadStatus}</strong></span>
                     <button
                       onClick={() => toast.info(`Reassignment dialog ready for ${v.name}.`)}
                       className="text-brand font-bold hover:underline"
@@ -603,7 +749,7 @@ export default function FacultyCoordinatorPage() {
         )}
 
         {/* TAB 4: SCHEDULED REVIEWS */}
-        {activeTab === "reviews" && (
+        {!loading && activeTab === "reviews" && (
           <div className="space-y-4 animate-in fade-in duration-200">
             <div className="flex items-center justify-between">
               <div>
@@ -646,7 +792,7 @@ export default function FacultyCoordinatorPage() {
         )}
 
         {/* TAB 5: AUDIT LOGS */}
-        {activeTab === "audit" && (
+        {!loading && activeTab === "audit" && (
           <div className="space-y-4 animate-in fade-in duration-200">
             <Card className="p-5">
               <h3 className="text-sm font-bold text-ink mb-1">Incubation Governance Audit Trail</h3>
@@ -721,21 +867,21 @@ export default function FacultyCoordinatorPage() {
                     </div>
 
                     {aiMentorRecommendations.length > 0 && (
-                      <div className="p-3 rounded-lg bg-indigo-50/60 border border-indigo-100 space-y-2">
-                        <span className="text-[11px] font-bold text-indigo-900 block">AI Recommended Candidates:</span>
+                      <div className="p-3 rounded-lg bg-brand-soft border border-brand/30 space-y-2">
+                        <span className="text-[11px] font-bold text-brand-deep block">AI Recommended Candidates:</span>
                         <div className="space-y-1.5">
                           {aiMentorRecommendations.map((m: any) => (
                             <div
                               key={m.id}
                               onClick={() => setAssignedMentorName(`${m.name} (${m.role})`)}
-                              className="p-2 bg-white rounded border border-indigo-100/70 hover:border-brand cursor-pointer flex items-center justify-between transition-all"
+                              className="p-2 bg-white rounded border border-brand/30 hover:border-brand cursor-pointer flex items-center justify-between transition-all"
                             >
                               <div>
                                 <strong className="text-slate-900 block text-[11px]">{m.name} <span className="text-slate-500 font-normal">· {m.affiliation}</span></strong>
                                 <span className="text-[10px] text-slate-500">{m.match_reasons?.[0]}</span>
                               </div>
                               <div className="text-right">
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-gold-soft text-brand-gold-ink">
                                   {m.match_score}% Match
                                 </span>
                               </div>
@@ -770,7 +916,7 @@ export default function FacultyCoordinatorPage() {
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-line">
                   <button type="button" onClick={() => setDecisionModalItem(null)} className="px-4 py-2 font-semibold text-muted-ink border border-line rounded-lg hover:bg-canvas">Cancel</button>
-                  <button type="submit" className={`px-4 py-2 font-bold text-white rounded-lg transition-colors ${decisionType === "approve" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-danger hover:bg-red-700"}`}>
+                  <button type="submit" className={`px-4 py-2 font-bold text-white rounded-lg transition-colors ${decisionType === "approve" ? "bg-brand hover:bg-brand-hover" : "bg-red-600 hover:bg-red-700"}`}>
                     {decisionType === "approve" ? "Authorize Allocation" : "Confirm Rejection"}
                   </button>
                 </div>
@@ -844,7 +990,7 @@ export default function FacultyCoordinatorPage() {
                 </div>
                 <div>
                   <label className="block font-bold text-ink mb-1">Content / Instructions *</label>
-                  <textarea rows={4} required value={announcementBody} onChange={(e) => setAnnouncementBody(e.target.value)} placeholder="Provide instructions for all student founders..." className="w-full px-3 py-2 border border-line rounded-lg resize-none bg-white" />
+                  <textarea rows={4} required value={announcementBody} onChange={(e) => setAnnouncementBody(e.target.value)} placeholder="Provide instructions for all researcher founders..." className="w-full px-3 py-2 border border-line rounded-lg resize-none bg-white" />
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t border-line">
                   <button type="button" onClick={() => setShowAnnouncementModal(false)} className="px-4 py-2 font-semibold text-muted-ink border border-line rounded-lg">Cancel</button>
@@ -869,7 +1015,7 @@ export default function FacultyCoordinatorPage() {
               <div className="p-6 overflow-y-auto space-y-4 text-xs text-ink">
                 <p className="text-muted-ink bg-canvas/40 p-3 rounded-xl border border-line leading-relaxed">{selectedProject.description}</p>
                 <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-canvas border border-line">
-                  <div><span className="text-muted-ink block text-[11px]">Lead Student</span><strong className="text-ink">{selectedProject.leadStudent} ({selectedProject.rollNumber})</strong></div>
+                  <div><span className="text-muted-ink block text-[11px]">Lead Researcher</span><strong className="text-ink">{selectedProject.leadStudent} ({selectedProject.rollNumber})</strong></div>
                   <div><span className="text-muted-ink block text-[11px]">Assigned Volunteer</span><strong className="text-brand">{selectedProject.assignedVolunteerName || "Unassigned"}</strong></div>
                   <div><span className="text-muted-ink block text-[11px]">Allocated Mentor</span><strong className="text-emerald-700">{selectedProject.allocatedMentorName || "Pending Allocation"}</strong></div>
                   <div><span className="text-muted-ink block text-[11px]">Next Milestone</span><strong className="text-ink">{selectedProject.nextMilestone} ({selectedProject.nextMilestoneDate})</strong></div>

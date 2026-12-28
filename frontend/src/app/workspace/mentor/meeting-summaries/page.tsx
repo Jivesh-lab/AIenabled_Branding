@@ -1,33 +1,105 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import PageContainer from "@/components/shared/PageContainer";
-import { Sparkles } from "lucide-react";
+import { Card } from "@/components/shared/Surface";
+import { ErrorState } from "@/components/shared/loading/primitives";
+import { cn } from "@/lib/utils";
+import { istNow } from "@/lib/workflowState";
+import { useApiList } from "@/lib/useApiList";
+import { toSessions } from "../_lib/sessions";
+import SummaryCard from "./_components/SummaryCard";
+import { SummaryListSkeleton } from "./_components/SummariesSkeleton";
+import SummaryStats from "./_components/SummaryStats";
+import { SUMMARY_TAB_LABEL, filterSummaries, newestFirst, type SummaryTab } from "./_components/summaries";
+
+const EMPTY: Record<SummaryTab, string> = {
+  all: "No sessions are on your schedule yet.",
+  notes: "No notes have been recorded for any session yet.",
+  awaiting: "Every session that has taken place has notes recorded.",
+};
 
 export default function MeetingSummariesPage() {
-  return (
-    <PageContainer>
-      <div className="flex flex-col gap-6 max-w-6xl mx-auto w-full py-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <Sparkles className="w-8 h-8 text-primary" />
-            Meeting Summaries
-          </h1>
-          <p className="text-muted-foreground mt-1">Manage and view your meeting summaries details.</p>
-        </div>
+  const { items, loading, failed, reload } = useApiList("/api/faculty/meetings", toSessions);
+  const today = istNow().date;
+  const [tab, setTab] = useState<SummaryTab>("all");
 
-        <div className="bg-card border rounded-2xl p-8 flex flex-col gap-4 text-left text-muted-foreground mt-10 shadow-sm">
-          <div className="flex items-center gap-3 border-b border-border/50 pb-4">
-            <Sparkles className="w-5 h-5 text-foreground opacity-70" />
-            <h2 className="text-xl font-semibold text-foreground m-0">Module Configuration</h2>
-          </div>
-          <p className="text-sm leading-relaxed">
-            This workspace module is currently being provisioned. Once fully activated, this environment will support the following capabilities:
-          </p>
-          <ul className="list-disc list-outside text-sm space-y-2 mt-2 ml-5 marker:text-slate-300">
-            <li>Structured data management and historical tracking</li>
-            <li>Real-time analytics and automated reporting</li>
-            <li>Role-based access control and collaborative editing</li>
-          </ul>
-        </div>
+  const sessions = useMemo(() => newestFirst(items), [items]);
+  const visible = useMemo(() => filterSummaries(sessions, tab, today), [sessions, tab, today]);
+  const counts = useMemo(
+    () => ({ all: sessions.length, notes: filterSummaries(sessions, "notes", today).length, awaiting: filterSummaries(sessions, "awaiting", today).length }),
+    [sessions, today]
+  );
+
+  return (
+    <PageContainer
+      title="AI Meeting Summaries & Transcripts"
+      description="Notes and outcomes from your advisory sessions, in one place."
+    >
+      <SummaryStats sessions={sessions} today={today} loading={loading} failed={failed} />
+
+      <div role="note" className="flex items-start gap-2.5 rounded-xl border border-line bg-white px-4 py-3 shadow-sm">
+        <InformationCircleIcon className="mt-0.5 size-4 shrink-0 text-brand-cyan" aria-hidden="true" />
+        <p className="text-[13px] text-muted-ink">
+          AI-generated summaries and transcripts aren&apos;t available yet. This page shows the notes recorded for each session, exactly as written.
+        </p>
       </div>
+
+      {!failed && (
+        <div role="tablist" aria-label="Session filter" className="flex flex-wrap gap-1">
+          {(Object.keys(SUMMARY_TAB_LABEL) as SummaryTab[]).map((key) => {
+            const selected = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setTab(key)}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-[13px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand/40",
+                  selected ? "bg-brand-soft font-semibold text-brand" : "font-medium text-muted-ink hover:bg-nav-hover hover:text-ink"
+                )}
+              >
+                {SUMMARY_TAB_LABEL[key]} <span className="tabular-nums">({loading ? "–" : counts[key]})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {loading ? (
+        <SummaryListSkeleton />
+      ) : failed ? (
+        <Card>
+          <ErrorState
+            title="We couldn't load your sessions"
+            message="Something went wrong on our side. Please try again in a moment."
+            onRetry={() => void reload()}
+          />
+        </Card>
+      ) : visible.length === 0 ? (
+        <Card className="px-6 py-10 text-center">
+          <p className="text-[14px] font-semibold text-ink">Nothing to show</p>
+          <p className="mx-auto mt-1 max-w-sm text-[13px] text-muted-ink">{EMPTY[tab]}</p>
+          {sessions.length === 0 && (
+            <Link
+              href="/workspace/mentor/schedule"
+              className="mt-4 inline-flex h-9 items-center rounded-lg border border-line bg-white px-4 text-[13px] font-semibold text-brand transition-colors hover:bg-nav-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+            >
+              Open your schedule
+            </Link>
+          )}
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {visible.map((session) => (
+            <SummaryCard key={session.id} session={session} today={today} />
+          ))}
+        </div>
+      )}
     </PageContainer>
   );
 }

@@ -6,10 +6,18 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:unit": "node --test src/lib/*.test.ts",
+    "test:e2e": "node --test scripts/e2e-smoke.mjs",
+    "test:e2e:mentor": "node --test scripts/e2e-mentor.mjs",
+    "test:e2e:workflow": "node --test scripts/e2e-workflow.mjs",
+    "test:e2e:milestones": "node --test scripts/e2e-milestones.mjs",
+    "test:e2e:journey": "node --test scripts/e2e-journey.mjs",
+    "test:e2e:phase10": "node --test scripts/e2e-phase10.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
+    "@heroicons/react": "^2.2.0",
     "@hookform/resolvers": "^5.9.1",
     "@tabler/icons-react": "^3.46.0",
     "@tanstack/react-query": "^5.102.8",
@@ -41,6 +49,8 @@
     "@types/uuid": "^10.0.0",
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

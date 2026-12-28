@@ -18,12 +18,17 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "Incubation Centre | Don Bosco Institute of Technology",
+  title: "DBIT | Incubation Centre",
   description:
     "The Don Bosco Institute of Technology Incubation Centre portal helps students and researchers submit proposals, follow reviews, track milestones, and coordinate mentorship.",
   keywords: ["DBIT", "DBIT Incubation Centre", "DBIT entrepreneurship", "researcher innovation", "startup incubation", "Idiot's Room"],
+  icons: {
+    icon: "/favicon.png?v=orbit_2026",
+    shortcut: "/favicon.png?v=orbit_2026",
+    apple: "/logo-mark.png?v=orbit_2026",
+  },
   openGraph: {
-    title: "Incubation Centre | Don Bosco Institute of Technology",
+    title: "DBIT | Incubation Centre",
     description: "Submit proposals and manage incubation projects at Don Bosco Institute of Technology, Mumbai.",
     type: "website",
   },
@@ -31,11 +36,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
+    <html suppressHydrationWarning
       lang="en"
       className={`${inter.variable} ${spaceGrotesk.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <RouteProgress />
         <AuthProvider>
           {children}

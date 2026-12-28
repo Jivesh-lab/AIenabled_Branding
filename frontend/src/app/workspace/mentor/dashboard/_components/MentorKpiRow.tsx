@@ -1,42 +1,51 @@
-import { Users, CalendarDays, CheckSquare, MessageSquare } from "lucide-react";
-import { cn } from "@/lib/utils";
+"use client";
 
-const KPIS = [
-  { label: "Active Mentees", value: "8", icon: Users, trend: "+2 this month", positive: true },
-  { label: "Sessions This Week", value: "3", icon: CalendarDays },
-  { label: "Pending Reviews", value: "2", icon: CheckSquare, alert: true },
-  { label: "Unread Messages", value: "5", icon: MessageSquare },
-];
+import { useCallback, useEffect, useState } from "react";
+import { CalendarDays, CheckCircle, AlertCircle, Users } from "lucide-react";
+import { KpiCard } from "@/components/shared/Surface";
+
+interface Metrics {
+  activeProjects: number;
+  upcomingMeetings: number;
+  pendingTasks: number;
+  overdueMilestones: number;
+}
 
 export default function MentorKpiRow() {
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/faculty/overview");
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success || !json.data?.metrics) throw new Error("unavailable");
+      setMetrics(json.data.metrics);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const value = (n?: number) => (failed ? "-" : (n ?? 0));
+  const caption = (text: string) => (failed ? "Couldn't load" : text);
+
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      {KPIS.map((kpi) => (
-        <div
-          key={kpi.label}
-          className="flex flex-col rounded-[12px] border border-line bg-white p-5 shadow-sm shadow-slate-200/50"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-semibold text-muted-ink">{kpi.label}</span>
-            <div className={cn("flex size-8 items-center justify-center rounded-full bg-slate-50", kpi.alert && "bg-amber-50 text-amber-600")}>
-              <kpi.icon className="size-4" strokeWidth={2} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-ink">{kpi.value}</span>
-            {kpi.trend && (
-              <span
-                className={cn(
-                  "text-[11px] font-medium",
-                  kpi.positive ? "text-emerald-600" : "text-muted-ink"
-                )}
-              >
-                {kpi.trend}
-              </span>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
+    <section aria-label="At a glance">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5">
+        <KpiCard label="Active Mentees" value={value(metrics?.activeProjects)} sub={caption("Supervised startups")} icon={Users} accent="brand" />
+        <KpiCard label="Upcoming Sessions" value={value(metrics?.upcomingMeetings)} sub={caption("Scheduled meetings")} icon={CalendarDays} accent="brand-cyan" />
+        <KpiCard label="Pending Tasks" value={value(metrics?.pendingTasks)} sub={caption("Action items")} icon={CheckCircle} accent="brand-gold" />
+        <KpiCard label="Overdue Milestones" value={value(metrics?.overdueMilestones)} sub={caption("Needs attention")} icon={AlertCircle} accent="brand-gold" />
+      </div>
+    </section>
   );
 }

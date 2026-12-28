@@ -1,32 +1,41 @@
-import Link from "next/link";
-import { CalendarDays, ClipboardCheck, FolderKanban, Target } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import { Card } from "@/components/shared/Surface";
-import { KPI_STATS, type KpiStat } from "@/mock/student-dashboard";
+import { KpiCard } from "@/components/shared/Surface";
+import { CalendarDays, ClipboardCheck, AlertCircle, Folder } from "lucide-react";
+import type { Kpi } from "@/lib/studentKpis";
 
-const ICONS: Record<KpiStat["icon"], LucideIcon> = {
-  projects: FolderKanban,
-  reviews: ClipboardCheck,
-  meetings: CalendarDays,
-  milestones: Target,
-};
+const ICON: Record<Kpi["id"], React.ComponentType<any>> = {
+  "active-projects": Folder,
+  "needs-attention": AlertCircle,
+  "upcoming-meetings": CalendarDays,
+  "overdue-tasks": ClipboardCheck,
+} as const;
 
-export default function KpiRow() {
+const ACCENT: Record<Kpi["id"], "brand" | "brand-cyan" | "brand-gold"> = {
+  "active-projects": "brand",
+  "needs-attention": "brand-gold",
+  "upcoming-meetings": "brand-cyan",
+  "overdue-tasks": "brand-gold",
+} as const;
+
+export default function KpiRow({ kpis }: { kpis: Kpi[] }) {
   return (
     <section aria-label="At a glance">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {KPI_STATS.map((stat) => {
-          const Icon = ICONS[stat.icon];
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5">
+        {kpis.map((kpi) => {
+          const Icon = ICON[kpi.id];
+          const accent = ACCENT[kpi.id];
+          const failed = kpi.value === null && kpi.state === "unavailable";
+          const display = kpi.value === null ? (failed ? "-" : "0") : String(kpi.value);
+          const attention = (kpi.id === "overdue-tasks" || kpi.id === "needs-attention") && (kpi.value ?? 0) > 0;
+
           return (
-            <Link key={stat.id} href={stat.href} className="block">
-              <Card interactive className="flex h-full items-start justify-between gap-3 p-5">
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-medium text-muted-ink">{stat.label}</p>
-                  <p className="mt-1 text-[28px] font-bold leading-none text-brand">{stat.value}</p>
-                </div>
-                <Icon className="size-[18px] shrink-0 text-brand-cyan" aria-hidden="true" />
-              </Card>
-            </Link>
+            <KpiCard
+              key={kpi.id}
+              label={kpi.label}
+              value={display}
+              sub={failed ? (attention ? "Source unavailable" : "Not tracked yet") : undefined}
+              icon={Icon}
+              accent={attention ? "brand-gold" : accent}
+            />
           );
         })}
       </div>

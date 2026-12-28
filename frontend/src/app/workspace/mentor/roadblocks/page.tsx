@@ -1,33 +1,57 @@
+"use client";
+
+import Link from "next/link";
+import { CheckCircleIcon } from "@heroicons/react/24/outline";
 import PageContainer from "@/components/shared/PageContainer";
-import { AlertCircle } from "lucide-react";
+import { Card } from "@/components/shared/Surface";
+import { ErrorState } from "@/components/shared/loading/primitives";
+import { useApiList } from "@/lib/useApiList";
+import RoadblockCard from "./_components/RoadblockCard";
+import { RoadblockListSkeleton } from "./_components/RoadblocksSkeleton";
+import RoadblockStats from "./_components/RoadblockStats";
+import { toRoadblocks } from "./_components/roadblocks";
 
 export default function StartupRoadblocksPage() {
-  return (
-    <PageContainer>
-      <div className="flex flex-col gap-6 max-w-6xl mx-auto w-full py-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground flex items-center gap-2">
-            <AlertCircle className="w-8 h-8 text-primary" />
-            Startup Roadblocks
-          </h1>
-          <p className="text-muted-foreground mt-1">Manage and view your startup roadblocks details.</p>
-        </div>
+  const { items: roadblocks, loading, failed, reload } = useApiList("/api/faculty/projects", toRoadblocks);
 
-        <div className="bg-card border rounded-2xl p-8 flex flex-col gap-4 text-left text-muted-foreground mt-10 shadow-sm">
-          <div className="flex items-center gap-3 border-b border-border/50 pb-4">
-            <AlertCircle className="w-5 h-5 text-foreground opacity-70" />
-            <h2 className="text-xl font-semibold text-foreground m-0">Module Configuration</h2>
-          </div>
-          <p className="text-sm leading-relaxed">
-            This workspace module is currently being provisioned. Once fully activated, this environment will support the following capabilities:
+  return (
+    <PageContainer
+      title="Startup Roadblocks & Escalations"
+      description="Monitor critical blockers, overdue milestones, and operational bottlenecks across advised projects."
+    >
+      <RoadblockStats roadblocks={roadblocks} loading={loading} failed={failed} />
+
+      {loading ? (
+        <RoadblockListSkeleton />
+      ) : failed ? (
+        <Card>
+          <ErrorState
+            title="We couldn't load your roadblocks"
+            message="Something went wrong on our side. Please try again in a moment."
+            onRetry={() => void reload()}
+          />
+        </Card>
+      ) : roadblocks.length === 0 ? (
+        <Card className="flex flex-col items-center px-6 py-12 text-center">
+          <CheckCircleIcon className="size-8 text-success" aria-hidden="true" />
+          <h3 className="mt-3 text-[15px] font-semibold text-ink">No roadblocks right now</h3>
+          <p className="mt-1 max-w-md text-[13px] text-muted-ink">
+            None of the projects you advise are flagged At Risk or Needs Attention, and none have overdue milestones.
           </p>
-          <ul className="list-disc list-outside text-sm space-y-2 mt-2 ml-5 marker:text-slate-300">
-            <li>Structured data management and historical tracking</li>
-            <li>Real-time analytics and automated reporting</li>
-            <li>Role-based access control and collaborative editing</li>
-          </ul>
+          <Link
+            href="/workspace/mentor/mentees"
+            className="mt-4 inline-flex h-9 items-center rounded-lg border border-line bg-white px-4 text-[13px] font-semibold text-brand transition-colors hover:bg-nav-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          >
+            View my mentees
+          </Link>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {roadblocks.map((roadblock) => (
+            <RoadblockCard key={roadblock.id} roadblock={roadblock} />
+          ))}
         </div>
-      </div>
+      )}
     </PageContainer>
   );
 }

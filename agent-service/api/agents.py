@@ -21,6 +21,7 @@ from agents.incubation import run_incubation_agent
 from agents.investor import run_investor_agent
 from core.state import AgentState
 from db.postgres import get_db
+from api.auth import AuthenticatedUser, get_internal_service
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/api/agents", tags=["agents"])
@@ -115,16 +116,26 @@ async def investor(req: AgentRequest):
 
 
 @router.post("/application/validate")
-async def validate_application_endpoint(submission: dict[str, Any]):
+async def validate_application_endpoint(
+    submission: dict[str, Any],
+    current_user: AuthenticatedUser = Depends(get_internal_service),
+):
     """Check applications for missing, inconsistent, or invalid information before submission."""
+    if "submit_application" not in current_user.permissions:
+        raise HTTPException(status_code=403, detail="Missing submit_application permission")
     from agents.application_agent import validate_application_data
     result = validate_application_data(submission)
     return {"status": "success", "validation": result}
 
 
 @router.post("/application/assess")
-async def assess_application_endpoint(submission: dict[str, Any]):
+async def assess_application_endpoint(
+    submission: dict[str, Any],
+    current_user: AuthenticatedUser = Depends(get_internal_service),
+):
     """Generate application summary, transparent assessment, and reviewer questions."""
+    if "review_applications" not in current_user.permissions and "submit_application" not in current_user.permissions:
+        raise HTTPException(status_code=403, detail="Missing application assessment permission")
     from agents.application_agent import assess_application
     result = await assess_application(submission)
     return {"status": "success", "assessment": result}
@@ -170,15 +181,16 @@ async def workflow_history_endpoint(target_id: str | None = None):
 async def monitoring_status_endpoint(req: dict[str, Any]):
     """Evaluate milestones, overdue items, risk indicators distinguishing measured facts from AI interpretations."""
     from agents.monitoring_agent import evaluate_startup_health
+    # No defaults: a figure that is not supplied is "not tracked", never an invented healthy value.
     result = evaluate_startup_health(
         startup_name=req.get("startup_name", "Incubation Project"),
-        stage=req.get("stage", "Prototype"),
-        total_milestones=req.get("total_milestones", 4),
-        completed_milestones=req.get("completed_milestones", 2),
-        overdue_milestones=req.get("overdue_milestones", 0),
-        tasks_completed=req.get("tasks_completed", 4),
-        total_tasks=req.get("total_tasks", 5),
-        days_since_last_report=req.get("days_since_last_report", 7),
+        stage=req.get("stage", "Unknown"),
+        total_milestones=req.get("total_milestones"),
+        completed_milestones=req.get("completed_milestones"),
+        overdue_milestones=req.get("overdue_milestones"),
+        tasks_completed=req.get("tasks_completed"),
+        total_tasks=req.get("total_tasks"),
+        days_since_last_report=req.get("days_since_last_report"),
         measured_metrics=req.get("measured_metrics", {}),
     )
     return result

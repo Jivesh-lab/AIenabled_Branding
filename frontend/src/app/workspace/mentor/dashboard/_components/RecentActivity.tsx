@@ -1,58 +1,60 @@
-import { MessageSquare, FileText, CheckCircle } from "lucide-react";
+"use client";
 
-const ACTIVITY = [
-  {
-    id: "act1",
-    user: "Riya P.",
-    action: "sent a message",
-    time: "2 hours ago",
-    icon: MessageSquare,
-  },
-  {
-    id: "act2",
-    user: "EcoCharge",
-    action: "uploaded revised Pitch Deck",
-    time: "5 hours ago",
-    icon: FileText,
-  },
-  {
-    id: "act3",
-    user: "FinTrack",
-    action: "completed Milestones Q1",
-    time: "Yesterday",
-    icon: CheckCircle,
-  },
-];
+import { ClipboardDocumentCheckIcon } from "@heroicons/react/24/outline";
+import ActivityTimeline, { type ActivityEntry } from "@/components/shared/ActivityTimeline";
+import { cleanName } from "@/lib/displayName";
+import { formatShortDate } from "@/lib/formatDate";
+import { useApiList } from "@/lib/useApiList";
+import PanelCard, { PanelMessage } from "@/components/shared/PanelCard";
+import { PanelRowsSkeleton } from "./DashboardSkeleton";
 
+interface OverviewProject {
+  id?: string;
+  _id?: string;
+  leadStudent?: string;
+  stage?: string;
+  updatedAt?: string;
+}
+
+const LIMIT = 4;
+
+/** /api/faculty/overview returns `{ data: { projects, metrics } }`; the timeline is built from the projects. */
+function projectsOf(data: unknown): unknown {
+  return (data as { projects?: unknown } | null)?.projects;
+}
+
+function toEntries(records: unknown[]): ActivityEntry[] {
+  return (records as OverviewProject[]).slice(0, LIMIT).map((p, i) => ({
+    id: p.id || p._id || `activity-${i}`,
+    title: (
+      <>
+        <span className="font-semibold">{cleanName(p.leadStudent || "Researcher")}</span>{" "}
+        <span className="text-muted-ink">updated milestone status to {p.stage || "In Review"}</span>
+      </>
+    ),
+    meta: formatShortDate(p.updatedAt),
+    icon: ClipboardDocumentCheckIcon,
+    tone: "info",
+  }));
+}
+
+/** Recent milestone updates across the mentor's projects, in the shared Recent Activity timeline. */
 export default function RecentActivity() {
-  return (
-    <div className="flex flex-col rounded-[12px] border border-line bg-white shadow-sm shadow-slate-200/50">
-      <div className="border-b border-line px-5 py-4">
-        <h2 className="text-[15px] font-semibold text-ink">Recent Activity</h2>
-      </div>
+  const { items, loading, failed, reload } = useApiList("/api/faculty/overview", toEntries, projectsOf);
 
-      <div className="flex flex-col p-5">
-        <div className="space-y-6">
-          {ACTIVITY.map((item, index) => (
-            <div key={item.id} className="relative flex gap-3">
-              {/* Timeline line */}
-              {index !== ACTIVITY.length - 1 && (
-                <div className="absolute left-[11px] top-6 h-full w-[2px] bg-slate-100" />
-              )}
-              
-              <div className="relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
-                <item.icon className="size-3" strokeWidth={2.5} />
-              </div>
-              <div className="flex flex-col pb-1">
-                <p className="text-[13px] text-ink">
-                  <span className="font-semibold">{item.user}</span> {item.action}
-                </p>
-                <span className="mt-0.5 text-[11px] text-muted-ink">{item.time}</span>
-              </div>
-            </div>
-          ))}
+  return (
+    <PanelCard title="Recent Activity">
+      {loading ? (
+        <div className="p-4">
+          <PanelRowsSkeleton rows={3} bare />
         </div>
-      </div>
-    </div>
+      ) : failed ? (
+        <PanelMessage onRetry={() => void reload()}>We couldn&apos;t load recent activity right now.</PanelMessage>
+      ) : (
+        <div className="p-4">
+          <ActivityTimeline entries={items} emptyMessage="No recent activity recorded." />
+        </div>
+      )}
+    </PanelCard>
   );
 }

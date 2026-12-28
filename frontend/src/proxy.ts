@@ -1,5 +1,6 @@
 import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
+import { getAuthSecret } from "@/lib/authSecret";
 
 // ---------------------------------------------------------------------------
 // Role → workspace base path mapping
@@ -9,6 +10,7 @@ const ROLE_WORKSPACE: Record<string, string> = {
   faculty: "/workspace/faculty/dashboard",
   mentor: "/workspace/mentor/dashboard",
   investor: "/workspace/investor/dashboard",
+  industry: "/workspace/industry/dashboard",
   admin: "/workspace/admin/dashboard",
   "super_admin": "/workspace/super-admin/dashboard",
 };
@@ -19,6 +21,7 @@ const WORKSPACE_ROLE_SEGMENT: Record<string, string> = {
   faculty: "faculty",
   mentor: "mentor",
   investor: "investor",
+  industry: "industry",
   admin: "admin",
   "super-admin": "super_admin",
 };
@@ -31,7 +34,7 @@ export async function proxy(req: NextRequest) {
 
   const token = await getToken({
     req,
-    secret: process.env.NEXTAUTH_SECRET || "fallback_secret_for_dev_only",
+    secret: getAuthSecret(),
   });
 
   const isLoggedIn = !!token;

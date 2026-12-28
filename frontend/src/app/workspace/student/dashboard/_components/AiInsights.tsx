@@ -1,50 +1,80 @@
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { Sparkles, ArrowRight } from "lucide-react";
 import { Card, SectionHeading } from "@/components/shared/Surface";
-import { AI_INSIGHTS } from "@/mock/student-dashboard";
+import { EmptyState } from "@/components/shared/loading/primitives";
+import type { StudentProject } from "@/types/student-application";
+
+interface StoredAssessment {
+  overall_readiness_score?: number;
+  strengths?: string[];
+  weaknesses?: string[];
+}
+
+/** The persisted AI assessment (ai_feedback JSON) for a project, or null when none was produced. */
+function readAssessment(project: StudentProject): StoredAssessment | null {
+  if (!project.aiFeedback) return null;
+  try {
+    const parsed = JSON.parse(project.aiFeedback) as { preliminary_assessment?: StoredAssessment };
+    const assessment = parsed.preliminary_assessment;
+    return assessment && typeof assessment.overall_readiness_score === "number" ? assessment : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * AI is a supporting intelligence layer here, not the dashboard's headline.
- * Cyan icon on a light-cyan chip, blue link, white surface. No purple, no
- * gradient, no oversized panel. Mock content only — no AI logic.
+ * Shows stored agent output, at most two insights, one per project, labelled as an advisory AI assessment.
  */
-export default function AiInsights() {
+export default function AiInsights({ projects }: { projects: StudentProject[] }) {
+  const insights = (projects || []).flatMap((project) => {
+    const assessment = readAssessment(project);
+    return assessment ? [{ project, assessment }] : [];
+  });
+
   return (
-    <section aria-label="AI insights">
-      <SectionHeading title="AI Insights" />
-
+    <section aria-label="Ecosystem and AI insights">
+      <SectionHeading title="Advisory & AI Insights" />
       <Card>
-        <ul className="divide-y divide-line">
-          {AI_INSIGHTS.map((insight) => (
-            <li key={insight.id} className="flex gap-3 p-5">
-              <span
-                aria-hidden="true"
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-cyan-soft"
-              >
-                <Sparkles className="size-4 text-brand-cyan" />
-              </span>
-
-              <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-ink">{insight.project}</p>
-                <p className="mt-1 text-[14px] text-ink">{insight.headline}</p>
-                <p className="mt-1 text-[13px] leading-relaxed text-muted-ink">{insight.detail}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <div className="border-t border-line px-5 py-3">
-          <Link
-            href="/workspace/student/ai-workspace"
-            className="group inline-flex items-center gap-1 text-[13px] font-medium text-brand transition-colors duration-150 hover:text-brand-cyan"
-          >
-            View all insights
-            <ArrowRight
-              className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </Link>
-        </div>
+        {insights.length === 0 ? (
+          <EmptyState
+            icon={Sparkles}
+            title="No AI assessment recorded yet"
+            description="Assessments are automatically generated when you submit an application through the platform."
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {insights.slice(0, 2).map(({ project, assessment }) => (
+              <li key={project.id} className="p-5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-teal-800">
+                  <Sparkles className="size-3.5 text-teal-600" aria-hidden="true" />
+                  <span>Submission Advisory Assessment</span>
+                </div>
+                <p className="mt-1.5 truncate text-[15px] font-semibold text-ink">{project.name}</p>
+                <p className="mt-1 text-[13px] text-ink">
+                  Overall readiness score: <span className="font-semibold">{assessment.overall_readiness_score}/100</span>
+                </p>
+                {assessment.strengths?.[0] && (
+                  <p className="mt-2 text-[13px] text-muted-ink">
+                    <span className="font-medium text-emerald-700">Key strength:</span> {assessment.strengths[0]}
+                  </p>
+                )}
+                {assessment.weaknesses?.[0] && (
+                  <p className="mt-1 text-[13px] text-muted-ink">
+                    <span className="font-medium text-amber-800">Growth priority:</span> {assessment.weaknesses[0]}
+                  </p>
+                )}
+                <div className="mt-3 pt-2 border-t border-line/60">
+                  <Link
+                    href={`/workspace/student/projects/${encodeURIComponent(project.id)}`}
+                    className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline"
+                  >
+                    View project evaluation <ArrowRight className="size-3" aria-hidden="true" />
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
     </section>
   );

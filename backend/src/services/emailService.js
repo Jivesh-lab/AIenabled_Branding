@@ -17,7 +17,7 @@ async function getTransporter() {
   const host = process.env.SMTP_HOST;
   const port = parseInt(process.env.SMTP_PORT || '587', 10);
   const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+  const pass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD;
 
   if (host && user && pass) {
     _transporter = nodemailer.createTransport({
@@ -54,15 +54,17 @@ async function getTransporter() {
  * Send an email notification (dispatches real email via nodemailer SMTP)
  */
 async function sendEmail({ to, subject, html, text }) {
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@aai-dbitic.edu';
+  const fromName = process.env.SMTP_FROM_NAME || "DBIT Incubation Centre";
+  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER || 'no-reply@aai-dbitic.edu';
   let messageId = `email_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
   let previewUrl = null;
+  let deliveryError = null;
 
   try {
     const transporter = await getTransporter();
     if (transporter) {
       const info = await transporter.sendMail({
-        from: `"AAI-DBITIC Incubation Centre" <${fromAddress}>`,
+        from: `"${fromName}" <${fromAddress}>`,
         to,
         subject,
         text: text || '',
@@ -77,6 +79,7 @@ async function sendEmail({ to, subject, html, text }) {
     }
   } catch (err) {
     console.error(`[EMAIL SERVICE] Error delivering real email to ${to}:`, err.message);
+    deliveryError = String(err.message || err).slice(0, 500);
   }
 
   const mailRecord = {
@@ -87,11 +90,12 @@ async function sendEmail({ to, subject, html, text }) {
     html: html || '',
     previewUrl,
     sentAt: new Date().toISOString(),
-    status: 'delivered',
+    status: deliveryError ? 'failed' : 'delivered',
+    error: deliveryError,
   };
 
   _EMAIL_OUTBOX.push(mailRecord);
-  return { success: true, messageId: mailRecord.id, previewUrl, sentAt: mailRecord.sentAt };
+  return { success: !deliveryError, messageId: mailRecord.id, previewUrl, sentAt: mailRecord.sentAt, error: deliveryError };
 }
 
 /**
@@ -115,7 +119,7 @@ async function sendMeetingScheduledEmails({
   const investorSubject = `Confirmed: Founder Introduction Meeting with ${startupName}`;
   const investorHtml = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px;">
-      <h2 style="color: #1e3a8a;">AAI-DBITIC Incubation Centre</h2>
+      <h2 style="color: #1e3a8a;">DBIT Incubation Centre</h2>
       <p>Dear <strong>${investorName}</strong>,</p>
       <p>Your meeting with <strong>${founderName}</strong>, founder of <strong>${startupName}</strong>, has been scheduled by the Incubation AI Agent.</p>
       
@@ -129,7 +133,7 @@ async function sendMeetingScheduledEmails({
       <p style="color: #64748b; font-size: 13px;"><em>Agenda & Notes:</em> ${message || 'Pitch discussion, synergy discovery, and milestone review.'}</p>
       
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-      <p style="font-size: 12px; color: #94a3b8;">Incubation Office | Don Bosco Institute of Technology Innovation Centre</p>
+      <p style="font-size: 12px; color: #94a3b8;">Incubation Office | Don Bosco Institute of Technology Incubation Centre (DBIT)</p>
     </div>
   `;
 
@@ -137,7 +141,7 @@ async function sendMeetingScheduledEmails({
   const founderSubject = `New Investor Meeting Scheduled: ${investorName} with ${startupName}`;
   const founderHtml = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px;">
-      <h2 style="color: #1e3a8a;">AAI-DBITIC Incubation Centre</h2>
+      <h2 style="color: #1e3a8a;">DBIT Incubation Centre</h2>
       <p>Dear <strong>${founderName}</strong>,</p>
       <p>Great news! Verified investor <strong>${investorName}</strong> expressed interest in <strong>${startupName}</strong>. The Incubation AI Agent has coordinated mutual availability and confirmed your introduction meeting.</p>
       
@@ -152,7 +156,7 @@ async function sendMeetingScheduledEmails({
       
       <p style="font-size: 13px; color: #334155;">Please have your pitch deck and traction metrics ready before the call.</p>
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-      <p style="font-size: 12px; color: #94a3b8;">Incubation Office | Don Bosco Institute of Technology Innovation Centre</p>
+      <p style="font-size: 12px; color: #94a3b8;">Incubation Office | Don Bosco Institute of Technology Incubation Centre (DBIT)</p>
     </div>
   `;
 
