@@ -1,5 +1,8 @@
 "use client";
 
+import styles from "../../auth.module.css";
+import { Check } from "lucide-react";
+
 /**
  * SignupForm — Multi-step registration flow
  * Minimal, product-led authentication matching the DBIT Incubation Centre design reference.
@@ -137,20 +140,13 @@ const labelCls = "text-sm font-medium text-slate-700";
 
 function StepIndicator({ current, total }: { current: number; total: number }) {
   return (
-    <div className="flex items-center gap-1.5 mb-5">
-      {Array.from({ length: total }).map((_, i) => (
-        <div
-          key={i}
-          className={cn(
-            "h-1 rounded-full transition-all duration-300",
-            i < current
-              ? "bg-blue-600 flex-1"
-              : i === current
-                ? "bg-blue-600 flex-[2]"
-                : "bg-slate-200 flex-1"
-          )}
-        />
-      ))}
+    <div>
+      <p className={styles.stepLabel}>Step {current + 1} of {total}</p>
+      <div className={styles.stepTrack} aria-hidden="true">
+        {Array.from({ length: total }, (_, index) => (
+          <span key={index} data-active={index <= current} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -206,15 +202,14 @@ function StepRoleSelect({
   return (
     <div className="flex flex-col">
       {/* Heading */}
-      <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+      <h1>
         Create your account
-      </h2>
+      </h1>
       <p className="mt-1 text-sm text-slate-500 mb-5">
-        Choose how you want to participate in the innovation ecosystem.
+        Choose the role that fits how you’ll use the Incubation Centre portal.
       </p>
 
-      {/* Vertical Stack Options */}
-      <div className="space-y-2.5">
+      <div className={styles.roleGrid} role="group" aria-label="Choose your role">
         {ROLES.map((role) => {
           const isSelected = selected === role.value;
           return (
@@ -222,20 +217,14 @@ function StepRoleSelect({
               key={role.value}
               type="button"
               onClick={() => setSelected(role.value)}
-              className={cn(
-                "w-full text-left rounded-xl p-3.5 transition-all cursor-pointer",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30",
-                isSelected
-                  ? "border-2 border-blue-600 bg-blue-50/25 ring-1 ring-blue-600/10 shadow-xs"
-                  : "border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50"
-              )}
+              aria-pressed={isSelected}
+              className={styles.roleChoice}
             >
-              <p className={cn("text-sm font-semibold leading-tight", isSelected ? "text-blue-700" : "text-slate-900")}>
+              <span className={styles.roleName}>
                 {role.label}
-              </p>
-              <p className="text-xs text-slate-500 mt-1 leading-normal">
-                {role.description}
-              </p>
+                {isSelected && <Check size={16} aria-hidden="true" />}
+              </span>
+              <span>{role.description}</span>
             </button>
           );
         })}
@@ -246,6 +235,7 @@ function StepRoleSelect({
         type="button"
         disabled={!selected}
         onClick={handleContinue}
+        data-primary
         className={cn(
           "w-full h-11 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium text-sm rounded-xl",
           "transition-colors mt-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 focus-visible:ring-offset-2",
@@ -310,10 +300,8 @@ function StepBasicInfo({
 
   return (
     <div className="flex flex-col">
-      <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Basic information</h2>
+      <h1>Basic information</h1>
       <p className="mt-1 text-sm text-slate-500 mb-4">Tell us your name and institutional email</p>
-
-      <StepIndicator current={1} total={4} />
 
       <form onSubmit={handleSubmit(onNext)} noValidate className="space-y-4">
         <div className="space-y-1.5">
@@ -447,10 +435,8 @@ function StepRoleSpecific({
 
   return (
     <div className="flex flex-col">
-      <h2 className="text-2xl font-bold text-slate-900 tracking-tight">{roleLabel} details</h2>
+      <h1>{roleLabel} details</h1>
       <p className="mt-1 text-sm text-slate-500 mb-4">A few more details to set up your profile</p>
-
-      <StepIndicator current={2} total={4} />
 
       <form onSubmit={handleSubmit(onNext)} noValidate className="space-y-4">
         {fields.map((f) => (
@@ -537,10 +523,8 @@ function StepPassword({
 
   return (
     <div className="flex flex-col">
-      <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Set your password</h2>
+      <h1>Set your password</h1>
       <p className="mt-1 text-sm text-slate-500 mb-4">Choose a secure password for your account</p>
-
-      <StepIndicator current={3} total={4} />
 
       <form onSubmit={handleSubmit(onFinalSubmit)} noValidate className="space-y-4">
         {/* Password */}
@@ -660,12 +644,12 @@ function StepAccountStatus({
             <CheckCircle className="size-6 text-amber-600" aria-hidden="true" />
           </div>
         </div>
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight mb-2">Waiting for approval</h2>
+        <h1 className="mb-2">Waiting for approval</h1>
         <p className="text-sm font-semibold text-slate-900 mb-2">{email}</p>
         <p className="text-xs text-slate-500 max-w-sm mx-auto mb-6 leading-relaxed">
           Your {role ? `${role} ` : ""}profile was saved. An administrator reviews new accounts of this type before they can sign in. Once approved, choose &ldquo;Continue with Google&rdquo; on the sign-in page.
         </p>
-        <Link href="/login" className="inline-flex items-center justify-center h-11 rounded-xl px-6 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors">Back to sign in</Link>
+        <Link href="/login" data-primary className="inline-flex items-center justify-center h-11 rounded-xl px-6 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors">Back to sign in</Link>
       </div>
     );
   }
@@ -676,7 +660,7 @@ function StepAccountStatus({
           <CheckCircle className="size-6 text-emerald-600" aria-hidden="true" />
         </div>
       </div>
-      <h2 className="text-2xl font-bold text-slate-900 tracking-tight mb-2">Account created</h2>
+      <h1 className="mb-2">Account created</h1>
       <p className="text-sm text-slate-500 max-w-xs mx-auto mb-1">
         We&apos;ve registered your incubation account for
       </p>
@@ -837,6 +821,7 @@ export default function SignupForm() {
 
   return (
     <div className="w-full">
+      {step < 4 && <StepIndicator current={step} total={googleTicket ? 3 : 4} />}
       {googleTicket && formState.basic && step < 4 && (
         <p className="mb-4 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-slate-600">
           <GoogleIcon /> Signing up with Google as <strong className="text-slate-900">{formState.basic.email}</strong>. You will not need a password.

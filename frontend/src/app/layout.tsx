@@ -20,7 +20,7 @@ const spaceGrotesk = Space_Grotesk({
 export const metadata: Metadata = {
   title: "DBIT | Incubation Centre",
   description:
-    "DBIT Incubation Centre is an AI-powered academic incubation platform connecting researchers, faculty, mentors, industry and investors.",
+    "The Don Bosco Institute of Technology Incubation Centre portal helps students and researchers submit proposals, follow reviews, track milestones, and coordinate mentorship.",
   keywords: ["DBIT", "DBIT Incubation Centre", "DBIT entrepreneurship", "researcher innovation", "startup incubation", "Idiot's Room"],
   icons: {
     icon: "/favicon.png?v=orbit_2026",
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "DBIT | Incubation Centre",
-    description: "Turn researcher ideas into research, prototypes, startups, and real-world impact.",
+    description: "Submit proposals and manage incubation projects at Don Bosco Institute of Technology, Mumbai.",
     type: "website",
   },
 };

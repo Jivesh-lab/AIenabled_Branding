@@ -337,9 +337,9 @@ export default function LoginForm() {
       {linkPanel}
       {/* ── Heading ─────────────────────────────────────────────── */}
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
-          Welcome back
-        </h2>
+        <h1>
+          Sign in
+        </h1>
         <p className="mt-1 text-sm text-slate-500">
           Sign in to continue to your workspace.
         </p>
@@ -486,11 +486,11 @@ export default function LoginForm() {
       {/* ── Divider + Social ─────────────────────────────────────── */}
       <div className="my-5 flex items-center gap-3">
         <Separator className="flex-1 bg-slate-200" />
-        <span className="text-xs text-slate-400 font-medium px-1">or continue with</span>
+        <span className="text-xs text-slate-600 font-medium px-1">or continue with</span>
         <Separator className="flex-1 bg-slate-200" />
       </div>
 
-      <div className="flex gap-2.5">
+      <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
         <SocialAuthButton provider="google"   onClick={handleSocialAuth} />
         <SocialAuthButton provider="github"   onClick={handleSocialAuth} />
         <SocialAuthButton provider="facebook" onClick={handleSocialAuth} />
