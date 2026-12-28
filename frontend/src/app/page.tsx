@@ -1,102 +1,282 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, BookOpen, Building2, FileImage, FileText, GitBranch, Lightbulb, Menu, Presentation, Search, Send, Tag, Users, Video, X } from "lucide-react";
-import { STUDENT_PROJECTS } from "@/mock/student-projects";
+import { useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUpRight,
+  ChartNoAxesCombined,
+  ClipboardList,
+  FileText,
+  GraduationCap,
+  Handshake,
+  Menu,
+  ScanSearch,
+  X,
+} from "lucide-react";
+import styles from "./landing.module.css";
 
-const journey = [["01", "UPLOAD", "Add your project context", FileText], ["02", "UNDERSTAND", "Read the full opportunity", Search], ["03", "RESEARCH", "Validate the whitespace", BarChart3], ["04", "BRAND", "Shape your identity", Tag], ["05", "BUSINESS MODEL", "Build the route to value", BookOpen], ["06", "PITCH", "Tell the story clearly", Presentation], ["07", "MENTOR", "Find the right guidance", Users], ["08", "FUND", "Unlock the next milestone", Building2], ["09", "LAUNCH", "Take it to market", Send], ["10", "IMPACT", "Measure what changes", Lightbulb]] as const;
-const agents = [["Research Agent", "Finds research, patents and existing solutions", Search, "blue"], ["Innovation Agent", "Evaluates uniqueness and feasibility", Lightbulb, "purple"], ["Market Agent", "Analyses market size, competitors and trends", BarChart3, "violet"], ["Branding Agent", "Generates name, tagline, logo and identity", Tag, "rose"], ["Business Agent", "Creates business model and revenue plan", FileText, "lavender"], ["Pitch Agent", "Builds investor-ready pitch deck", Presentation, "sky"], ["Mentor Agent", "Recommends mentors, investors and programs", Users, "indigo"]] as const;
-const formats = [[FileText, "PDF"], [Presentation, "PPT"], [FileImage, "Images"], [Video, "Video"], [GitBranch, "GitHub"], [FileText, "Research Papers"]] as const;
-const outputs = [["Innovation report", "A clear read on novelty, feasibility and next steps", Lightbulb], ["Competitor analysis", "Market context your team can actually act on", BarChart3], ["Patent + research analysis", "Evidence, whitespace and relevant prior art", Search], ["Business model", "A practical path from idea to revenue", BookOpen], ["Startup branding", "Name, story, identity and positioning", Tag], ["Pitch deck", "A sharper case for mentors and investors", Presentation], ["Go-to-market strategy", "Channels, audiences and launch sequence", Send], ["Mentor recommendations", "The right people for the next milestone", Users]] as const;
-const demoProjects = [["Make-a-thon", "A hands-on platform for turning problems into prototypes", "Ideation + building", "Student teams in action", "https://images.unsplash.com/photo-1517048676732-d65bc937f952?auto=format&fit=crop&w=1200&q=85"], ["Startup Forum", "Conversations that connect students with the startup ecosystem", "Mentors + investors", "Ideas meet experience", "https://images.unsplash.com/photo-1556761175-b413da4baf72?auto=format&fit=crop&w=1200&q=85"], ["Brand Challenge", "A practical challenge in positioning, storytelling, and business", "Brand + strategy", "Skills built through practice", "https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=85"]] as const;
-const pathways = [["RESEARCH / PROJECT OWNERS", "Start with a question, a prototype, or a research insight and move it toward a useful venture.", "Research to venture", Lightbulb, "research-product-owners", "https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=900&q=85"], ["FACULTY COORDINATORS", "Coordinate projects, programmes, reviews, and the people helping ideas progress.", "Coordinate a programme", Building2, "faculty-coordinators", "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=900&q=85"], ["INVESTORS", "Discover researched opportunities and support the next generation of ventures.", "Explore opportunities", BarChart3, "investors", "https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=900&q=85"], ["MENTORS", "Share hard-earned perspective at the moment a student team needs it most.", "Become a mentor", Send, "industry-guides", "https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=900&q=85"]] as const;
-const images = { hero: "https://images.unsplash.com/photo-1564981797816-1043664bf78d?auto=format&fit=crop&w=2200&q=85", lab: "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1800&q=85", office: "https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=1800&q=85", campus: "https://images.unsplash.com/photo-1498243691581-b145c3f54a5a?auto=format&fit=crop&w=1800&q=85" };
-const eventImages = [images.campus, images.lab, images.office, images.hero, "/incubation-building.jpg"];
-const projectFilters = ["ALL", "AI", "AIML", "IOT", "SUSTAINABILITY", "HEALTHCARE", "FINTECH"] as const;
-const fundingJourney = [["PROJECT", Lightbulb], ["INCUBATION", Building2], ["VALIDATION", Search], ["INVESTOR CONNECT", Users], ["FUNDING", BarChart3], ["GROWTH", ArrowUpRight]] as const;
+const navigation = [
+  { href: "#platform", label: "How it works" },
+  { href: "#agents", label: "AI outputs" },
+  { href: "#ecosystem", label: "Who it’s for" },
+];
 
-const projectDomain = (domain: string) => {
-  if (domain.includes("Health")) return "HEALTHCARE";
-  if (domain.includes("Energy") || domain.includes("Smart Cities")) return "SUSTAINABILITY";
-  if (domain.includes("Agri")) return "AI";
-  if (domain.includes("Mobility")) return "IOT";
-  return "ALL";
-};
+const steps = [
+  {
+    icon: ClipboardList,
+    title: "Submit a proposal",
+    description: "Describe your idea and attach the research, prototype details, or other material you already have.",
+  },
+  {
+    icon: ScanSearch,
+    title: "Follow the review",
+    description: "Check your proposal status and see faculty feedback in your project workspace.",
+  },
+  {
+    icon: Handshake,
+    title: "Track your progress",
+    description: "Manage milestones and mentor sessions, and keep project updates together.",
+  },
+];
 
-const projectStage = (maturity: string) => maturity === "MVP" ? "IN PROGRESS" : maturity === "PROTOTYPE" ? "PROTOTYPE" : "IDEATION";
-const eventTypes = ["HACKATHONS", "WORKSHOPS", "MENTORSHIP", "COMPETITIONS", "TALKS", "DEMO DAYS", "INVESTOR MEETS"] as const;
-const mentorFilters = ["ALL", "TECHNOLOGY", "BUSINESS", "MARKETING", "FINANCE", "LEGAL", "PRODUCT", "FUNDING"] as const;
+const samples = [
+  {
+    label: "Market analysis",
+    title: "Who needs shared lab access?",
+    details: [
+      ["First users", "Student research teams that need equipment across departments."],
+      ["Alternatives", "Department spreadsheets, email requests, and general booking tools."],
+      ["Next test", "Interview lab coordinators and observe how teams book equipment today."],
+    ],
+  },
+  {
+    label: "Brand brief",
+    title: "Positioning LabShare",
+    details: [
+      ["Audience", "Research teams and the coordinators who manage shared labs."],
+      ["Promise", "Find available equipment and know how to request access."],
+      ["Draft tagline", "Find the equipment. Get back to the research."],
+    ],
+  },
+  {
+    label: "Pitch outline",
+    title: "A pilot for shared campus labs",
+    details: [
+      ["Problem", "Teams lose time tracking down availability and approval requirements."],
+      ["Proposal", "One searchable equipment list with a request flow for each lab."],
+      ["Pilot ask", "Invite two departments to test the workflow and compare booking times."],
+    ],
+  },
+];
 
-export default function RootPage() {
+const audiences = [
+  {
+    icon: GraduationCap,
+    title: "Faculty coordinators",
+    description: "Review project submissions, coordinate feedback, and follow teams as their work progresses.",
+    link: "Explore the faculty workspace",
+    href: "/ecosystem/faculty-coordinators",
+  },
+  {
+    icon: Handshake,
+    title: "Mentors",
+    description: "Share relevant experience with teams that need feedback on a product, market, or milestone.",
+    link: "Explore the mentor workspace",
+    href: "/ecosystem/industry-guides",
+  },
+  {
+    icon: ChartNoAxesCombined,
+    title: "Investors",
+    description: "Explore early ventures and see what teams have validated and what they’re working on next.",
+    link: "Explore the investor workspace",
+    href: "/ecosystem/investors",
+  },
+];
+
+function Brand() {
+  return (
+    <Link className={styles.brand} href="/">
+      <strong>DBIT</strong><small>Incubation<br />Centre</small>
+    </Link>
+  );
+}
+
+export default function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeProject, setActiveProject] = useState(0);
-  const [activePathway, setActivePathway] = useState(0);
-  const [scrolled, setScrolled] = useState(false);
-  const [journeyActive, setJourneyActive] = useState(0);
-  const [activeAgent, setActiveAgent] = useState<string | null>(null);
-  const [carouselStart, setCarouselStart] = useState<number | null>(null);
-  const [projectFilter, setProjectFilter] = useState<(typeof projectFilters)[number]>("ALL");
-  const [selectedProject, setSelectedProject] = useState<(typeof STUDENT_PROJECTS)[number] | null>(null);
-  const [outputIndex, setOutputIndex] = useState(0);
-  const [dividerPosition, setDividerPosition] = useState(50);
-  const [mentorFilter, setMentorFilter] = useState<(typeof mentorFilters)[number]>("ALL");
+  const [sampleIndex, setSampleIndex] = useState(0);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sample = samples[sampleIndex];
 
-  const visibleProjects = STUDENT_PROJECTS.filter((project) => projectFilter === "ALL" || projectDomain(project.domain) === projectFilter);
+  return (
+    <div className={styles.page}>
+      <a className={styles.skip} href="#main-content">Skip to content</a>
+      <header
+        className={styles.header}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && menuOpen) {
+            setMenuOpen(false);
+            menuButton.current?.focus();
+          }
+        }}
+      >
+        <div className={styles.headerInner}>
+          <Brand />
+          <button
+            className={styles.menu}
+            type="button"
+            ref={menuButton}
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            aria-controls="landing-navigation"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+          </button>
+          <nav id="landing-navigation" aria-label="Main navigation" className={styles.navigation} data-open={menuOpen}>
+            <ul className={styles.navLinks}>
+              {navigation.map(({ href, label }) => (
+                <li key={href}><a href={href} onClick={() => setMenuOpen(false)}>{label}</a></li>
+              ))}
+            </ul>
+            <div className={styles.account}>
+              <Link href="/login">Log in</Link>
+              <Link className={styles.outlineButton} href="/signup">Start a project <ArrowUpRight size={15} aria-hidden="true" /></Link>
+            </div>
+          </nav>
+        </div>
+      </header>
 
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 16);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+      <main id="main-content" tabIndex={-1}>
+        <section
+          className={styles.hero}
+          aria-labelledby="landing-title"
+          onPointerMove={(event) => {
+            if (event.pointerType !== "mouse" || !window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) return;
+            const hero = event.currentTarget;
+            const bounds = hero.getBoundingClientRect();
+            const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+            const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+            hero.style.setProperty("--campus-pitch", (y * -5).toFixed(2) + "deg");
+            hero.style.setProperty("--campus-yaw", (x * 7).toFixed(2) + "deg");
+          }}
+          onPointerLeave={(event) => {
+            event.currentTarget.style.removeProperty("--campus-pitch");
+            event.currentTarget.style.removeProperty("--campus-yaw");
+          }}
+        >
+          <div className={styles.heroImage}>
+            <Image src="/dbit-campus.jpg" alt="Don Bosco Institute of Technology campus in Mumbai, viewed from across the grounds" fill preload sizes="100vw" />
+          </div>
+          <div className={styles.heroInner}>
+            <div className={styles.heroCopy}>
+              <p className={styles.eyebrow}>Don Bosco Institute of Technology, Mumbai</p>
+              <h1 id="landing-title">Incubation <span>at DBIT.</span></h1>
+              <p className={styles.heroDescription}>
+                Use the Incubation Centre portal to submit a project proposal, follow faculty reviews, track milestones, and manage mentor sessions.
+              </p>
+              <div className={styles.heroActions}>
+                <Link className={styles.primaryButton} href="/signup">Start a project <ArrowUpRight size={18} aria-hidden="true" /></Link>
+                <a className={styles.textLink} href="#platform">See how it works <ArrowDown size={17} aria-hidden="true" /></a>
+              </div>
+            </div>
+          </div>
+        </section>
 
-  useEffect(() => {
-    const updateJourney = () => {
-      const journeySection = document.getElementById("platform");
-      if (!journeySection) return;
-      const progress = Math.min(1, Math.max(0, (window.scrollY - journeySection.offsetTop + window.innerHeight * 0.55) / (journeySection.offsetHeight * 0.72)));
-      setJourneyActive(Math.min(journey.length - 1, Math.floor(progress * journey.length)));
-    };
-    updateJourney();
-    window.addEventListener("scroll", updateJourney, { passive: true });
-    return () => window.removeEventListener("scroll", updateJourney);
-  }, []);
+        <section id="platform" className={styles.process}>
+          <div className={styles.container}>
+            <p className={styles.eyebrow}>How it works</p>
+            <h2>Manage your incubation project.</h2>
+            <ol className={styles.steps}>
+              {steps.map(({ icon: Icon, title, description }) => (
+                <li key={title}>
+                  <Icon size={23} strokeWidth={1.7} aria-hidden="true" />
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
 
-  const handleCarouselPointerDown = (event: React.PointerEvent<HTMLDivElement>) => setCarouselStart(event.clientX);
-  const handleCarouselPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (carouselStart === null) return;
-    const distance = event.clientX - carouselStart;
-    if (Math.abs(distance) > 35) setActivePathway((current) => Math.max(0, Math.min(pathways.length - 1, current + (distance < 0 ? 1 : -1))));
-    setCarouselStart(null);
-  };
+        <section id="agents" className={styles.outputs}>
+          <div className={styles.outputInner}>
+            <div className={styles.outputCopy}>
+              <p className={styles.eyebrow}>AI outputs</p>
+              <h2>AI help for your project.</h2>
+              <p>Draft market research, a brand brief, or a pitch outline for your project. These samples use LabShare, a fictional campus equipment booking tool.</p>
+              <div className={styles.samplePicker} role="group" aria-label="Choose a sample output">
+                {samples.map(({ label }, index) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={sampleIndex === index}
+                    aria-controls="sample-output"
+                    onClick={() => setSampleIndex(index)}
+                  >
+                    <FileText size={17} aria-hidden="true" />
+                    {label}
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <article className={styles.sample} id="sample-output" aria-live="polite" aria-atomic="true">
+              <div className={styles.sampleMeta}><span>LabShare</span><span>Sample output</span></div>
+              <h3>{sample.title}</h3>
+              <dl>
+                {sample.details.map(([term, description]) => (
+                  <div key={term}><dt>{term}</dt><dd>{description}</dd></div>
+                ))}
+              </dl>
+            </article>
+          </div>
+        </section>
 
-  const updateDivider = (event: React.PointerEvent<HTMLDivElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    setDividerPosition(Math.min(94, Math.max(6, ((event.clientX - bounds.left) / bounds.width) * 100)));
-  };
+        <section id="ecosystem" className={styles.ecosystem}>
+          <div className={styles.container}>
+            <p className={styles.eyebrow}>Who it’s for</p>
+            <h2>Build with the DBIT network.</h2>
+            <div className={styles.audiences}>
+              {audiences.map(({ icon: Icon, title, description, link, href }) => (
+                <article key={title}>
+                  <span className={styles.audienceIcon}><Icon size={22} strokeWidth={1.7} aria-hidden="true" /></span>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                  <Link href={href}>{link} <ArrowUpRight size={16} aria-hidden="true" /></Link>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
 
-  return <main className="landing-page">
-    <section className="landing-hero" style={{ backgroundImage: `url(${images.hero})` }}><div className="hero-shade" /><header className={scrolled ? "landing-nav is-scrolled" : "landing-nav"}><Link className="landing-logo" href="/">AAI–DBITIC</Link><nav className={menuOpen ? "landing-links is-open" : "landing-links"}><a href="#platform" onClick={() => setMenuOpen(false)}>Platform</a><a href="#agents" onClick={() => setMenuOpen(false)}>AI Agents</a><a href="#incubators" onClick={() => setMenuOpen(false)}>Incubation</a><a href="#impact" onClick={() => setMenuOpen(false)}>Projects</a><a href="#resources" onClick={() => setMenuOpen(false)}>Impact</a><a href="#resources" onClick={() => setMenuOpen(false)}>Events</a></nav><div className="nav-actions"><Link className="login-link" href="/login">Login</Link><Link className="pill-button light-pill" href="/signup">GET STARTED <ArrowRight size={15} /></Link></div><button className="menu-button" aria-label="Toggle navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={22} /> : <Menu size={22} />}</button></header><div className="hero-copy"><p className="eyebrow">AI-POWERED INNOVATION ECOSYSTEM</p><h1>BUILD YOUR<br /><span>NEXT BIG IDEA</span><br />INTO A REAL<br /><span className="venture-line">VENTURE.</span></h1><p className="hero-description">Connect research, branding, mentors, funding and startup support in one place so student ideas move from concept to traction faster.</p><div className="hero-buttons"><Link className="pill-button light-pill" href="/signup">START BUILDING <ArrowRight size={15} /></Link><Link className="video-button" href="#platform"><span className="play-icon"><ArrowRight size={12} /></span> EXPLORE PLATFORM <ArrowDownRight size={16} /></Link></div></div><div className="hero-3d-scene" aria-label="Incubation pipeline" onPointerMove={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); const x = (event.clientX - bounds.left) / bounds.width - 0.5; const y = (event.clientY - bounds.top) / bounds.height - 0.5; event.currentTarget.style.setProperty("--scene-x", `${x * 10}deg`); event.currentTarget.style.setProperty("--scene-y", `${y * -8}deg`); }} onPointerLeave={(event) => { event.currentTarget.style.setProperty("--scene-x", "0deg"); event.currentTarget.style.setProperty("--scene-y", "0deg"); }}><div className="hero-pipeline-line" /><i className="hero-pipeline-particle particle-one" /><i className="hero-pipeline-particle particle-two" /><div className="hero-3d-plane plane-back"><span>03</span><strong>FUND</strong><small>Investor runway</small></div><div className="hero-3d-plane plane-mid"><span>02</span><strong>VALIDATE</strong><small>Proof &amp; traction</small></div><div className="hero-3d-plane plane-front"><span>01</span><strong>IDEA</strong><small>From classroom to market</small></div></div><div className="hero-campus-tag"><span>FROM CLASSROOM</span><span>TO MARKET</span></div><div className="hero-bottom"><div className="hero-stats"><div><strong>2017</strong><span>E-CELL FOUNDED</span></div><div><strong>16+</strong><span>EVENTS</span></div><div><strong>8</strong><span>AREAS</span></div><div><strong>1</strong><span>STUDENT ECOSYSTEM</span></div></div></div></section>
-    <section className="ecosystem-section" id="ecosystem"><div className="ecosystem-heading"><div><div className="section-kicker">INNOVATION ECOSYSTEM</div><h2>ONE ECOSYSTEM.<br /><em>DIFFERENT STARTING POINTS.</em></h2></div><p>Whether you&apos;re a student, faculty member, mentor, investor or industry partner, AAI–DBITIC gives you the right tools, people and opportunities.</p></div><div className="pathways-carousel" onPointerDown={handleCarouselPointerDown} onPointerUp={handleCarouselPointerUp} onPointerCancel={() => setCarouselStart(null)}>{pathways.map(([category, description, action, Icon, role, image], cardIndex) => <article className={activePathway === cardIndex ? "pathway-card active" : "pathway-card"} key={category} onMouseEnter={() => setActivePathway(cardIndex)}><div className="pathway-image" style={{ backgroundImage: `linear-gradient(180deg, transparent 20%, rgba(4,18,45,.9) 100%), url(${image})` }}><span>0{cardIndex + 1}</span><Icon size={20} /></div><div className="pathway-card-copy"><span className="pathway-category">{category}</span><h3>{category.split(" /")[0]}</h3><p>{description}</p><Link className="pathway-arrow" href={`/ecosystem/${role}`} aria-label={action}><ArrowUpRight size={18} /></Link></div></article>)}</div></section>
-    <section className="problem-section section-light"><div className="problem-lead"><div className="section-kicker">ABOUT E-CELL</div><h2>Ideas are<br /><em>bulletproof.</em><br />Build them.</h2></div><div className="problem-copy"><p>DBIT’s E-Cell creates a platform for aspiring entrepreneurs to discuss ideas, produce business plans, and connect with mentors, incubators, and investors.</p><div className="problem-list"><span><b>01</b> Talks and workshops</span><span><b>02</b> Competitions and challenges</span><span><b>03</b> Finance and management</span><span><b>04</b> Social entrepreneurship</span></div></div></section>
-    <section id="platform" className="journey-section section-light"><div className="journey-heading"><div><div className="section-kicker">INCUBATION JOURNEY</div><h2>ONE PROJECT.<br />AN <em>ENTIRE</em> VENTURE.</h2></div><p>From a raw idea to a launch-ready company, every stage has a clear next move.</p></div><div className="journey-track"><div className="journey-progress" style={{ width: `${((journeyActive + 1) / journey.length) * 100}%` }} /><div className="journey-stages">{journey.map(([number, title, description, Icon], index) => <button className={index === journeyActive ? "journey-stage active" : index < journeyActive ? "journey-stage complete" : "journey-stage"} key={number} onClick={() => setJourneyActive(index)}><span className="stage-dot"><Icon size={17} /></span><span className="step-number">{number}</span><strong>{title}</strong><small>{description}</small></button>)}</div></div></section>
-    <section className="multimodal-section dark-section"><div className="multimodal-copy"><div className="section-kicker">MULTIMODAL AI</div><h2>IT UNDERSTANDS<br />MORE THAN TEXT.</h2></div><div className="multimodal-stage" onMouseMove={(event) => { const target = event.currentTarget; target.style.setProperty("--pointer-x", `${(event.clientX / window.innerWidth - .5) * 16}deg`); target.style.setProperty("--pointer-y", `${(event.clientY / window.innerHeight - .5) * -12}deg`); }} onMouseLeave={(event) => { event.currentTarget.style.setProperty("--pointer-x", "0deg"); event.currentTarget.style.setProperty("--pointer-y", "0deg"); }}><div className="project-core">YOUR<br /><span>PROJECT</span></div>{[...formats, [FileText, "TEXT"] as const].map(([Icon, label], index) => <div className={`format-tile format-orbit orbit-${index + 1}`} key={label}><Icon size={22} /><span>{label === "Research Papers" ? "RESEARCH PAPER" : label.toUpperCase()}</span></div>)}</div></section>
-    <section id="agents" className="agents-section section-light"><div className="agents-intro"><div className="section-kicker">AGENTIC AI</div><h2>DON&apos;T JUST ASK AI.<br />LET AI <em>ACT.</em></h2><p>A team of specialized AI agents works together to evaluate, validate and build your idea into a real startup.</p></div><div className="agent-orbit"><div className={activeAgent ? "agent-core is-active" : "agent-core"}>AI<br /><span>AGENTS</span></div><div className="agent-lines" />{agents.map(([name, description, Icon, color]) => <article className={activeAgent === name ? "agent-card active" : "agent-card"} key={name} onMouseEnter={() => setActiveAgent(name)} onMouseLeave={() => setActiveAgent(null)}><span className={`agent-icon ${color}`}><Icon size={20} /></span><div><strong>{name.toUpperCase()}</strong><p>{description}</p><small>Explore capability <ArrowUpRight size={12} /></small></div></article>)}</div></section>
-    <section className="projects-section section-light" id="projects"><div className="projects-heading"><div><div className="section-kicker">FEATURED PROJECTS</div><h2>IDEAS WE&apos;RE<br /><em>BUILDING.</em></h2></div></div><div className="project-filters">{projectFilters.map((filter) => <button className={projectFilter === filter ? "active" : ""} key={filter} type="button" onClick={() => setProjectFilter(filter)}>{filter}</button>)}</div><div className="project-carousel">{visibleProjects.map((project) => <button className="project-card" key={project.id} type="button" onClick={() => setSelectedProject(project)}><div className="project-image"><span>{project.domain}</span><div className="project-image-mark"><Lightbulb size={27} /></div></div><div className="project-card-copy"><span className="project-stage">{projectStage(project.maturity)}</span><h3>{project.name}</h3><p>{project.shortDescription}</p><div><span>{project.teamSize} team members</span><ArrowUpRight size={17} /></div></div></button>)}</div>{visibleProjects.length === 0 && <div className="project-empty">No verified projects are available for this category yet.</div>}</section>
-    {selectedProject && <div className="project-modal-backdrop" role="presentation" onClick={() => setSelectedProject(null)}><article className="project-modal" role="dialog" aria-modal="true" aria-label={selectedProject.name} onClick={(event) => event.stopPropagation()}><button className="modal-close" type="button" aria-label="Close project details" onClick={() => setSelectedProject(null)}><X size={20} /></button><div className="section-kicker">PROJECT PREVIEW</div><h2>{selectedProject.name}</h2><p className="modal-description">{selectedProject.shortDescription}</p><div className="project-detail-grid"><div><span>DOMAIN</span><strong>{selectedProject.domain}</strong></div><div><span>TEAM</span><strong>{selectedProject.teamSize} members</strong></div><div><span>CURRENT STAGE</span><strong>{projectStage(selectedProject.maturity)}</strong></div>{selectedProject.facultyGuide && <div><span>FACULTY GUIDE</span><strong>{selectedProject.facultyGuide}</strong></div>}</div></article></div>}
-    <section className="funding-section dark-section" id="funding"><div className="funding-heading"><div><div className="section-kicker">FUNDING & OPPORTUNITY</div><h2>TURNING INNOVATION<br /><em>INTO OPPORTUNITIES.</em></h2></div></div><div className="funding-track">{fundingJourney.map(([label, Icon], index) => <div className="funding-stage" key={label}><div className="funding-icon"><Icon size={19} /></div><span>0{index + 1}</span><strong>{label}</strong>{index < fundingJourney.length - 1 && <ArrowRight className="funding-arrow" size={20} />}</div>)}</div></section>
-    <section id="incubators" className="split-section incubator-section dark-section" style={{ backgroundImage: `url(${images.lab})` }}><div className="dark-overlay" /><div className="split-copy"><div className="section-kicker">FOR INCUBATION CENTRES</div><h2>One Place to Run<br />Your Incubator.</h2><p>Manage projects, track progress, connect with mentors, and scale innovation — all in one platform.</p><Link className="pill-button light-pill" href="/login">View Dashboard <ArrowRight size={15} /></Link></div></section>
-    <section className="outputs-section section-light"><div className="outputs-heading"><div className="section-kicker">WHAT AI CAN PRODUCE</div><h2>From a blank page<br />to a <em>launch plan.</em></h2><p>Every conversation becomes a useful artifact your team can review, refine and share.</p></div><div className="outputs-grid">{outputs.map(([name, description, Icon]) => <div className="output-item" key={name}><Icon size={19} /><div><strong>{name}</strong><p>{description}</p></div><ArrowUpRight size={15} /></div>)}</div></section>
-    <section id="impact" className="impact-section section-light"><div className="impact-copy"><div className="section-kicker">EVENTS & INITIATIVES</div><h2>Learn by<br />doing <em>together.</em></h2><p>From Make-a-thons and Startup Forums to finance, branding, and problem-solving workshops, DBIT’s E-Cell bridges engineering with entrepreneurship.</p><div className="impact-stats">{[["2017", "E-Cell formed"], ["16+", "Event reports"], ["8", "Core initiatives"], ["3", "Growth pathways"], ["1", "Student community"]].map(([value, label]) => <div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div></div><div className="impact-image" style={{ backgroundImage: `url(${images.campus})` }}><span>Talks<br />Workshops<br />Competitions<br />Mentorship<br />Impact</span></div></section>
-    <section className="story-section dark-section" style={{ backgroundImage: `url(${images.office})` }}><div className="dark-overlay" /><div className="story-copy"><div className="section-kicker">A PROJECT, REIMAGINED</div><h2>From a student<br />question to a<br /><em>startup thesis.</em></h2><p>See the transformation from raw project context to a clear opportunity, business model and story worth sharing.</p><div className="story-flow"><span>Student project</span><ArrowRight size={17} /><span>AI analysis</span><ArrowRight size={17} /><span>Startup concept</span></div></div></section>
-    <section className="demo-section section-light"><div className="demo-heading"><div><div className="section-kicker">EVENTS & REPORTS</div><h2>Learn by<br />building <em>together.</em></h2></div></div><div className="demo-stage"><div className="demo-orbit orbit-one" /><div className="demo-orbit orbit-two" /><div className="demo-card" style={{ backgroundImage: `linear-gradient(180deg, transparent 30%, rgba(3,7,6,.92) 100%), url(${demoProjects[activeProject][4]})` }}><span className="demo-badge">DBIT E-CELL</span><div className="demo-card-copy"><span>INITIATIVE 0{activeProject + 1}</span><h3>{demoProjects[activeProject][0]}</h3><p>{demoProjects[activeProject][1]}</p></div></div><div className="demo-result"><span className="section-kicker">PATHWAY</span><strong>{demoProjects[activeProject][2]}</strong><p>{demoProjects[activeProject][3]}</p><span className="result-line" /></div></div><div className="demo-controls">{demoProjects.map(([name], index) => <button className={activeProject === index ? "demo-tab active" : "demo-tab"} key={name} onClick={() => setActiveProject(index)}><span>0{index + 1}</span>{name}</button>)}</div></section>
-    <section className="outputs-carousel-section section-light" id="ai-outputs"><div className="outputs-carousel-heading"><div><div className="section-kicker">AI OUTPUTS</div><h2>FROM A BLANK PAGE<br /><em>TO A LAUNCH PLAN.</em></h2></div></div><div className="outputs-carousel"><button className="output-nav" type="button" aria-label="Previous output" onClick={() => setOutputIndex((outputIndex + outputs.length - 1) % outputs.length)}><ArrowRight size={18} className="rotate-left" /></button><article className="document-preview"><div className="document-top"><span>AAI–DBITIC / AI WORKSPACE</span><span>0{outputIndex + 1}</span></div><div className="document-lines"><span /><span /><span /><span /><span /><span /></div><div className="document-title"><strong>{outputs[outputIndex][0].toUpperCase()}</strong><small>{outputs[outputIndex][1]}</small></div><div className="document-stamp">REVIEW<br />READY</div></article><div className="output-list">{outputs.map(([name], index) => <button className={outputIndex === index ? "active" : ""} key={name} type="button" onClick={() => setOutputIndex(index)}><span>0{index + 1}</span>{name}<ArrowUpRight size={15} /></button>)}</div><button className="output-nav" type="button" aria-label="Next output" onClick={() => setOutputIndex((outputIndex + 1) % outputs.length)}><ArrowRight size={18} /></button></div></section>
-    <section className="compare-section dark-section" id="from-classroom"><div className="compare-heading"><div><div className="section-kicker">PROJECT TO STARTUP</div><h2>FROM CLASSROOM<br /><em>TO MARKET.</em></h2></div></div><div className="compare-slider" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); updateDivider(event); }} onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) updateDivider(event); }} onPointerCancel={(event) => { event.currentTarget.releasePointerCapture(event.pointerId); setDividerPosition(50); }} onPointerLeave={() => setDividerPosition(50)} style={{ "--divider": `${dividerPosition}%` } as React.CSSProperties}><div className="compare-pane compare-startup"><span className="compare-label">STARTUP READY</span><h3>VERIFIED DATA<br />PENDING</h3><div><span>Startup Name</span><span>Market Analysis</span><span>Business Model</span><span>Pitch Deck</span><span>Mentor Recommendation</span></div></div><div className="compare-pane compare-project"><span className="compare-label">STUDENT PROJECT</span><h3>PROJECT INPUTS<br />PENDING</h3><div><span>Report</span><span>Prototype</span><span>Notes</span><span>GitHub</span><span>Screenshots</span></div></div><div className="compare-divider"><span><ArrowRight size={14} /><ArrowRight size={14} /></span></div></div></section>
-    <section className="events-section dark-section" id="events"><div className="events-heading"><div><div className="section-kicker">EVENTS & INITIATIVES</div><h2>LEARN BY<br /><em>DOING TOGETHER.</em></h2></div></div><div className="events-carousel">{eventTypes.map((eventType, index) => <article className="event-card" key={eventType}><div className="event-image" style={{ backgroundImage: `linear-gradient(180deg, rgba(8, 127, 229, .18), rgba(3, 12, 24, .92)), url("${eventImages[index % eventImages.length]}")`, backgroundPosition: `${18 + index * 14}% center` }}><span>DEMO EVENT</span><strong>0{index + 1}</strong></div><div className="event-card-copy"><span>DATE PENDING · {eventType}</span><h3>{eventType}</h3><p>Official description and event photography will be added after verification.</p><ArrowUpRight size={18} /></div></article>)}</div></section>
-    <section className="mentors-section section-light" id="mentors"><div className="mentors-heading"><div><div className="section-kicker">MENTOR NETWORK</div><h2>THE RIGHT PEOPLE<br /><em>CAN CHANGE THE TRAJECTORY.</em></h2></div></div><div className="mentor-filters">{mentorFilters.map((filter) => <button className={mentorFilter === filter ? "active" : ""} key={filter} type="button" onClick={() => setMentorFilter(filter)}>{filter}</button>)}</div><div className="mentor-cards">{["MENTOR PROFILE 01", "MENTOR PROFILE 02", "MENTOR PROFILE 03", "MENTOR PROFILE 04"].map((profile) => <article className="mentor-card" key={profile}><div className="mentor-photo"><Users size={30} /><span>PHOTO<br />PENDING</span></div><span className="mentor-filter-label">{mentorFilter === "ALL" ? "EXPERTISE PENDING" : mentorFilter}</span><h3>NAME PENDING</h3><p>Designation pending · Industry pending</p><small>Mentoring area pending</small></article>)}</div></section>
-    <section className="network-section section-light" id="network"><div className="network-heading"><div><div className="section-kicker">ECOSYSTEM CONNECTION</div><h2>CONNECTED TO<br /><em>THE REAL WORLD.</em></h2></div><p>AAI–DBITIC connects university energy to the people and pathways that help ideas move beyond campus.</p></div><div className="network-flow">{["UNIVERSITY", "INCUBATION", "INDUSTRY", "MENTORS", "INVESTORS", "STARTUPS", "IMPACT"].map((label, index) => <div className="network-node" key={label}><span>{String(index + 1).padStart(2, "0")}</span><strong>{label}</strong>{index < 6 && <ArrowDownRight className="network-arrow" size={18} />}</div>)}</div></section>
-    <section id="resources" className="closing-section dark-section final-cta" style={{ backgroundImage: `url(${images.hero})` }}><div className="dark-overlay" /><div className="closing-copy"><div className="section-kicker">THE OPPORTUNITY</div><h2>THE NEXT STARTUP<br />IS ALREADY HERE.</h2><p>Help discover it. Build it. Validate it. Fund it. Launch it.</p><div className="hero-buttons"><Link className="pill-button light-pill" href="/signup">GET STARTED <ArrowRight size={15} /></Link><a className="footer-link" href="mailto:hello@aai-dbitic.example">TALK TO OUR TEAM <ArrowRight size={15} /></a></div></div></section>
-    <footer className="landing-footer final-footer"><div className="footer-brand"><Link className="footer-logo" href="/">AAI–DBITIC</Link><p>AI-powered innovation and incubation for ideas ready to move.</p></div><div className="footer-column"><strong>PLATFORM</strong><a href="#platform">Overview</a><a href="#agents">AI Agents</a><a href="#dashboard">Dashboard</a></div><div className="footer-column"><strong>INCUBATION</strong><a href="#leadership">Leadership</a><a href="#projects">Projects</a><a href="#mentors">Mentors</a><a href="#funding">Funding</a><a href="#stories">Success Stories</a></div><div className="footer-column"><strong>ECOSYSTEM</strong><a href="#ecosystem">E-Cell</a><a href="#events">Events</a><a href="#ecosystem">Partners</a><a href="#stories">Startups</a></div><div className="footer-column"><strong>RESOURCES</strong><a href="#ai-outputs">Documentation</a><a href="#stories">Case Studies</a><a href="#resources">Blog</a></div><div className="footer-column"><strong>COMPANY</strong><a href="#leadership">About</a><a href="mailto:hello@aai-dbitic.example">Contact</a></div><div className="footer-legal"><span>Privacy Policy</span><span>Terms of Use</span><span className="footer-socials"><a href="mailto:hello@aai-dbitic.example" aria-label="LinkedIn">in</a><a href="mailto:hello@aai-dbitic.example" aria-label="Instagram">◎</a><a href="mailto:hello@aai-dbitic.example" aria-label="YouTube">▶</a></span></div></footer>
-  </main>;
+        <section className={styles.closing}>
+          <div className={styles.closingInner}>
+            <div>
+              <h2>Start your incubation application.</h2>
+              <p>Create an account to prepare and submit your project proposal.</p>
+            </div>
+            <Link className={styles.primaryButton} href="/signup">Start a project <ArrowUpRight size={18} aria-hidden="true" /></Link>
+          </div>
+        </section>
+      </main>
+
+      <footer className={styles.footer}>
+        <div className={styles.footerInner}>
+          <div className={styles.footerIdentity}>
+            <Brand />
+            <p>Don Bosco Institute of Technology, Mumbai</p>
+            <a className={styles.photoCredit} href="https://www.dbit.in/institute.html">Campus photo courtesy of DBIT</a>
+          </div>
+          <nav aria-label="Footer navigation">
+            <a href="https://www.dbit.in/">DBIT website <ArrowUpRight size={14} aria-hidden="true" /></a>
+            <a href="https://www.dbit.in/ecell.html">Entrepreneurship Cell <ArrowUpRight size={14} aria-hidden="true" /></a>
+            <Link href="/login">Log in</Link>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
 }

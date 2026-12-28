@@ -4,6 +4,7 @@ import "./globals.css";
 import AuthProvider from "@/components/providers/AuthProvider";
 import { Toaster } from "sonner";
 import AgentChatWidget from "@/components/AgentChatWidget";
+import RouteProgress from "@/components/shared/RouteProgress";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -17,13 +18,13 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "AAI–DBITIC | Innovation Centre",
+  title: "Incubation Centre | Don Bosco Institute of Technology",
   description:
-    "AAI–DBITIC is an AI-powered academic incubation platform connecting students, faculty, mentors, industry and investors.",
-  keywords: ["AAI–DBITIC", "DBIT entrepreneurship", "student innovation", "startup incubation", "Idiot's Room"],
+    "The Don Bosco Institute of Technology Incubation Centre portal helps students and researchers submit proposals, follow reviews, track milestones, and coordinate mentorship.",
+  keywords: ["DBIT", "DBIT Incubation Centre", "DBIT entrepreneurship", "researcher innovation", "startup incubation", "Idiot's Room"],
   openGraph: {
-    title: "AAI–DBITIC | Innovation Centre",
-    description: "Turn student ideas into research, prototypes, startups, and real-world impact.",
+    title: "Incubation Centre | Don Bosco Institute of Technology",
+    description: "Submit proposals and manage incubation projects at Don Bosco Institute of Technology, Mumbai.",
     type: "website",
   },
 };
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${inter.variable} ${spaceGrotesk.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <RouteProgress />
         <AuthProvider>
           {children}
             <Toaster

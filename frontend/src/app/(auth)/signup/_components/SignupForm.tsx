@@ -1,55 +1,58 @@
 "use client";
 
+import styles from "../../auth.module.css";
+import { Check } from "lucide-react";
+
 /**
- * SignupForm â€” Multi-step registration flow
+ * SignupForm — Multi-step registration flow
+ * Minimal, product-led authentication matching the DBIT Incubation Centre design reference.
  *
- * Step 1: Choose account type (role selection as cards)
- * Step 2: Basic information (name + email)
- * Step 3: Role-specific information
- * Step 4: Password + confirm
- * Step 5: Account created / status
- *
- * TODO: Wire onSubmit to real registration API during backend integration.
+ * Step 0: Choose account type (vertical stack cards)
+ * Step 1: Basic information (name + email)
+ * Step 2: Role-specific details
+ * Step 3: Password + confirm
+ * Step 4: Account created / status
  */
 
 import Link from "next/link";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { toast } from "sonner";
-import { Eye, EyeOff, CheckCircle, ArrowLeft, ArrowRight } from "lucide-react";
+import { Eye, EyeOff, CheckCircle, ArrowLeft } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import SocialAuthButton from "@/app/(auth)/login/_components/SocialAuthButton";
-import { Separator } from "@/components/ui/separator";
+import GoogleIcon from "@/components/icons/GoogleIcon";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
 // ---------------------------------------------------------------------------
-// Role definitions
+// Role definitions — matches the reference mockup exactly
 // ---------------------------------------------------------------------------
 const ROLES = [
   {
     value: "student",
-    label: "Student",
-    description: "Pursuing academic research or a degree program",
+    label: "Researcher",
+    description: "Develop an idea or startup",
   },
   {
     value: "faculty",
     label: "Faculty",
-    description: "Academic staff mentoring or supervising projects",
+    description: "Guide researcher innovation",
   },
   {
     value: "mentor",
     label: "Mentor",
-    description: "Industry or academic expert guiding startups",
+    description: "Support startup founders",
   },
   {
     value: "investor",
     label: "Investor",
-    description: "Funding or evaluating incubated ventures",
+    description: "Discover new ventures",
   },
 ] as const;
 
@@ -69,7 +72,6 @@ const basicSchema = z.object({
     .email("Please enter a valid email address"),
 });
 
-// Role-specific extra fields
 const roleSpecificSchema: Record<RoleValue, z.ZodObject<z.ZodRawShape>> = {
   student: z.object({
     institution: z.string().min(2, "Institution name is required"),
@@ -111,25 +113,11 @@ type BasicValues = z.infer<typeof basicSchema>;
 type PasswordValues = z.infer<typeof passwordSchema>;
 
 // ---------------------------------------------------------------------------
-// Shared atoms
+// Shared UI Atoms
 // ---------------------------------------------------------------------------
-function MobileLogoMark() {
-  return (
-    <div className="flex lg:hidden items-center gap-2.5 mb-8">
-      <div className="flex size-8 items-center justify-center rounded-md bg-brand-deep">
-        <svg viewBox="0 0 20 20" className="size-4 text-brand-cyan" fill="none" aria-hidden="true">
-          <path d="M10 2L17 6V14L10 18L3 14V6L10 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="M10 7L13 9V13L10 15L7 13V9L10 7Z" fill="currentColor" opacity="0.5" />
-        </svg>
-      </div>
-      <span className="text-sm font-semibold text-slate-800">AAI-DBITIC</span>
-    </div>
-  );
-}
-
 function ButtonSpinner() {
   return (
-    <svg className="size-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg className="size-4 animate-spin text-white" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
     </svg>
@@ -143,29 +131,22 @@ function FieldError({ id, message }: { id: string; message?: string }) {
 
 const inputCls = (hasError?: boolean) =>
   cn(
-    "h-10 border-slate-200 bg-white text-slate-900 placeholder:text-slate-400",
-    "focus-visible:ring-2 focus-visible:ring-blue-600/30 focus-visible:border-blue-600",
-    hasError && "border-red-400 focus-visible:ring-red-400/30 focus-visible:border-red-400"
+    "h-11 rounded-xl border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 text-sm",
+    "focus-visible:ring-2 focus-visible:ring-blue-600/20 focus-visible:border-blue-600 transition-colors",
+    hasError && "border-red-400 focus-visible:ring-red-400/20 focus-visible:border-red-400"
   );
 
 const labelCls = "text-sm font-medium text-slate-700";
 
 function StepIndicator({ current, total }: { current: number; total: number }) {
   return (
-    <div className="flex items-center gap-1.5 mb-6">
-      {Array.from({ length: total }).map((_, i) => (
-        <div
-          key={i}
-          className={cn(
-            "h-1 rounded-full transition-all duration-300",
-            i < current
-              ? "bg-blue-600 flex-1"
-              : i === current
-                ? "bg-blue-600 flex-[2]"
-                : "bg-slate-200 flex-1"
-          )}
-        />
-      ))}
+    <div>
+      <p className={styles.stepLabel}>Step {current + 1} of {total}</p>
+      <div className={styles.stepTrack} aria-hidden="true">
+        {Array.from({ length: total }, (_, index) => (
+          <span key={index} data-active={index <= current} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -178,7 +159,7 @@ function PasswordStrengthBar({ password }: { password: string }) {
     /[^A-Za-z0-9]/.test(password),
   ].filter(Boolean).length;
 
-  const colors = ["", "bg-red-400", "bg-amber-400", "bg-blue-400", "bg-emerald-400"];
+  const colors = ["", "bg-red-400", "bg-amber-400", "bg-blue-400", "bg-emerald-500"];
   const labels = ["", "Weak", "Fair", "Good", "Strong"];
 
   if (!password) return null;
@@ -188,7 +169,8 @@ function PasswordStrengthBar({ password }: { password: string }) {
         {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className={cn("h-1 flex-1 rounded-full transition-colors duration-300",
+            className={cn(
+              "h-1 flex-1 rounded-full transition-colors duration-300",
               i <= strength ? colors[strength] : "bg-slate-200"
             )}
           />
@@ -200,113 +182,132 @@ function PasswordStrengthBar({ password }: { password: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 1 â€” Role selector
+// Step 0 — Role selector (Matches Reference Screenshot)
 // ---------------------------------------------------------------------------
 function StepRoleSelect({
+  selectedRole,
   onSelect,
 }: {
+  selectedRole: RoleValue | null;
   onSelect: (role: RoleValue) => void;
 }) {
-  const [selected, setSelected] = useState<RoleValue | null>(null);
-  const [error, setError] = useState(false);
+  const [selected, setSelected] = useState<RoleValue | null>(selectedRole ?? "student");
 
   function handleContinue() {
-    if (!selected) { setError(true); return; }
-    onSelect(selected);
+    if (selected) {
+      onSelect(selected);
+    }
   }
 
   return (
-    <div>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Create your account</h2>
-        <p className="mt-1.5 text-sm text-slate-500">Choose the account type that best describes you</p>
+    <div className="flex flex-col">
+      {/* Heading */}
+      <h1>
+        Create your account
+      </h1>
+      <p className="mt-1 text-sm text-slate-500 mb-5">
+        Choose the role that fits how you’ll use the Incubation Centre portal.
+      </p>
+
+      <div className={styles.roleGrid} role="group" aria-label="Choose your role">
+        {ROLES.map((role) => {
+          const isSelected = selected === role.value;
+          return (
+            <button
+              key={role.value}
+              type="button"
+              onClick={() => setSelected(role.value)}
+              aria-pressed={isSelected}
+              className={styles.roleChoice}
+            >
+              <span className={styles.roleName}>
+                {role.label}
+                {isSelected && <Check size={16} aria-hidden="true" />}
+              </span>
+              <span>{role.description}</span>
+            </button>
+          );
+        })}
       </div>
 
-      <StepIndicator current={0} total={4} />
-
-      <div className="grid grid-cols-2 gap-2.5 mb-5">
-        {ROLES.map((role) => (
-          <button
-            key={role.value}
-            type="button"
-            onClick={() => { setSelected(role.value); setError(false); }}
-            className={cn(
-              "text-left rounded-md border p-3.5 transition-all duration-150",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40",
-              selected === role.value
-                ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600/30"
-                : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-            )}
-          >
-            <p className={cn("text-sm font-semibold leading-none mb-1",
-              selected === role.value ? "text-blue-700" : "text-slate-800"
-            )}>
-              {role.label}
-            </p>
-            <p className="text-[11px] leading-[1.5] text-slate-500">{role.description}</p>
-          </button>
-        ))}
-      </div>
-
-      {error && (
-        <p role="alert" className="text-xs text-red-500 mb-3">Please select your account type to continue.</p>
-      )}
-
+      {/* Primary Action Button */}
       <button
         type="button"
+        disabled={!selected}
         onClick={handleContinue}
+        data-primary
         className={cn(
-          "w-full flex items-center justify-center gap-2",
-          "h-10 rounded-md px-4 text-sm font-semibold text-white",
-          "bg-brand hover:bg-brand-hover active:bg-brand-active",
-          "transition-colors duration-150",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/50"
+          "w-full h-11 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium text-sm rounded-xl",
+          "transition-colors mt-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 focus-visible:ring-offset-2",
+          "disabled:opacity-50 disabled:cursor-not-allowed"
         )}
       >
         Continue
-        <ArrowRight className="size-4" aria-hidden="true" />
       </button>
 
-      <p className="mt-6 text-center text-sm text-slate-500">
-        Already have an account?{" "}
-        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700 hover:underline transition-colors">
-          Sign in
+      {/* Sign up with Google: Google proves who you are, then you finish your profile here */}
+      <div className="mt-4 flex items-center gap-3" aria-hidden="true">
+        <span className="h-px flex-1 bg-slate-200" />
+        <span className="text-[11px] uppercase tracking-wide text-slate-400">or</span>
+        <span className="h-px flex-1 bg-slate-200" />
+      </div>
+      <button
+        type="button"
+        onClick={() => { window.location.href = `${API_URL}/api/auth/google/start?mode=signup`; }}
+        className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40"
+      >
+        <GoogleIcon /> Sign up with Google
+      </button>
+
+      {/* Switch to login */}
+      <div className="mt-4 text-center">
+        <Link
+          href="/login"
+          className="text-xs text-slate-500 hover:text-slate-800 transition-colors"
+        >
+          Already registered?{" "}
+          <span className="text-blue-600 hover:underline font-medium">Sign in</span>
         </Link>
-      </p>
+      </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Step 2 â€” Basic information
+// Step 1 — Basic information
 // ---------------------------------------------------------------------------
 function StepBasicInfo({
   onBack,
   onNext,
   defaultValues,
+  lockEmail = false,
 }: {
   onBack: () => void;
   onNext: (values: BasicValues) => void;
   defaultValues?: Partial<BasicValues>;
+  /** Google-verified e-mail: shown, but not editable. */
+  lockEmail?: boolean;
 }) {
-  const { register, handleSubmit, formState: { errors } } = useForm<BasicValues>({
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<BasicValues>({
     resolver: zodResolver(basicSchema),
     mode: "onTouched",
     defaultValues,
   });
 
   return (
-    <div>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Basic information</h2>
-        <p className="mt-1.5 text-sm text-slate-500">Tell us your name and institutional email</p>
-      </div>
-
-      <StepIndicator current={1} total={4} />
+    <div className="flex flex-col">
+      <h1>Basic information</h1>
+      <p className="mt-1 text-sm text-slate-500 mb-4">Tell us your name and institutional email</p>
 
       <form onSubmit={handleSubmit(onNext)} noValidate className="space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="s-fullname" className={labelCls}>Full name</Label>
+          <Label htmlFor="s-fullname" className={labelCls}>
+            Full name
+          </Label>
           <Input
             id="s-fullname"
             type="text"
@@ -321,26 +322,31 @@ function StepBasicInfo({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="s-email" className={labelCls}>Institutional / work email</Label>
+          <Label htmlFor="s-email" className={labelCls}>
+            Institutional / work email
+          </Label>
           <Input
             id="s-email"
             type="email"
             autoComplete="email"
             placeholder="you@example.com"
+            readOnly={lockEmail}
+            aria-readonly={lockEmail}
             aria-invalid={!!errors.email}
             aria-describedby={errors.email ? "s-email-err" : undefined}
             className={inputCls(!!errors.email)}
             {...register("email")}
           />
+          {lockEmail && <p className="text-xs text-slate-500">Verified by Google. This is the address your account will use.</p>}
           <FieldError id="s-email-err" message={errors.email?.message} />
         </div>
 
-        <div className="flex gap-2.5 pt-1">
+        <div className="flex gap-2.5 pt-2">
           <button
             type="button"
             onClick={onBack}
             className={cn(
-              "flex items-center gap-1.5 h-10 rounded-md px-4 text-sm font-medium",
+              "flex items-center gap-1.5 h-11 rounded-xl px-4 text-sm font-medium",
               "border border-slate-200 bg-white text-slate-700",
               "hover:bg-slate-50 transition-colors duration-150",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40"
@@ -352,14 +358,12 @@ function StepBasicInfo({
           <button
             type="submit"
             className={cn(
-              "flex-1 flex items-center justify-center gap-2 h-10 rounded-md px-4 text-sm font-semibold text-white",
-              "bg-brand hover:bg-brand-hover active:bg-brand-active",
-              "transition-colors duration-150",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/50"
+              "flex-1 flex items-center justify-center h-11 rounded-xl px-4 text-sm font-medium text-white",
+              "bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 focus-visible:ring-offset-2"
             )}
           >
             Continue
-            <ArrowRight className="size-4" aria-hidden="true" />
           </button>
         </div>
       </form>
@@ -368,7 +372,7 @@ function StepBasicInfo({
 }
 
 // ---------------------------------------------------------------------------
-// Step 3 â€” Role-specific fields
+// Step 2 — Role-specific fields
 // ---------------------------------------------------------------------------
 type RoleSpecificValues = Record<string, string>;
 
@@ -403,26 +407,25 @@ function StepRoleSpecific({
     },
   });
 
-
   const fieldSets: Record<RoleValue, { id: string; label: string; placeholder: string; autoComplete?: string }[]> = {
     student: [
-      { id: "institution", label: "Institution / University", placeholder: "e.g. Anna University" },
-      { id: "department", label: "Department / Programme", placeholder: "e.g. Computer Science" },
-      { id: "yearOfStudy", label: "Year of Study", placeholder: "e.g. 3rd Year / PhD Year 1" },
+      { id: "institution", label: "Institution / University", placeholder: "e.g. DBIT / Mumbai University" },
+      { id: "department", label: "Department / Programme", placeholder: "e.g. Computer Engineering" },
+      { id: "yearOfStudy", label: "Year of Study", placeholder: "e.g. 3rd Year / 4th Year" },
     ],
     faculty: [
-      { id: "institution", label: "Institution / University", placeholder: "e.g. Anna University" },
-      { id: "department", label: "Department", placeholder: "e.g. Electronics Engineering" },
-      { id: "designation", label: "Designation", placeholder: "e.g. Associate Professor" },
+      { id: "institution", label: "Institution / University", placeholder: "e.g. DBIT" },
+      { id: "department", label: "Department", placeholder: "e.g. Information Technology" },
+      { id: "designation", label: "Designation", placeholder: "e.g. Assistant Professor" },
     ],
     mentor: [
-      { id: "organisation", label: "Organisation", placeholder: "e.g. TechCorp India" },
-      { id: "expertise", label: "Area of Expertise", placeholder: "e.g. Product Strategy, FinTech" },
+      { id: "organisation", label: "Organisation", placeholder: "e.g. TechCorp Labs" },
+      { id: "expertise", label: "Area of Expertise", placeholder: "e.g. Product Strategy, AI/ML" },
       { id: "linkedIn", label: "LinkedIn Profile (optional)", placeholder: "https://linkedin.com/in/..." },
     ],
     investor: [
-      { id: "firmName", label: "Firm / Fund Name", placeholder: "e.g. Elevation Capital" },
-      { id: "investmentFocus", label: "Investment Focus", placeholder: "e.g. Deep Tech, SaaS, B2B" },
+      { id: "firmName", label: "Firm / Fund Name", placeholder: "e.g. Seed Ventures" },
+      { id: "investmentFocus", label: "Investment Focus", placeholder: "e.g. Deep Tech, SaaS, Web3" },
       { id: "linkedIn", label: "LinkedIn Profile (optional)", placeholder: "https://linkedin.com/in/..." },
     ],
   };
@@ -431,18 +434,16 @@ function StepRoleSpecific({
   const roleLabel = ROLES.find((r) => r.value === role)?.label ?? role;
 
   return (
-    <div>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">{roleLabel} details</h2>
-        <p className="mt-1.5 text-sm text-slate-500">A few more details to complete your profile</p>
-      </div>
-
-      <StepIndicator current={2} total={4} />
+    <div className="flex flex-col">
+      <h1>{roleLabel} details</h1>
+      <p className="mt-1 text-sm text-slate-500 mb-4">A few more details to set up your profile</p>
 
       <form onSubmit={handleSubmit(onNext)} noValidate className="space-y-4">
         {fields.map((f) => (
           <div key={f.id} className="space-y-1.5">
-            <Label htmlFor={`rs-${f.id}`} className={labelCls}>{f.label}</Label>
+            <Label htmlFor={`rs-${f.id}`} className={labelCls}>
+              {f.label}
+            </Label>
             <Input
               id={`rs-${f.id}`}
               type="text"
@@ -457,12 +458,12 @@ function StepRoleSpecific({
           </div>
         ))}
 
-        <div className="flex gap-2.5 pt-1">
+        <div className="flex gap-2.5 pt-2">
           <button
             type="button"
             onClick={onBack}
             className={cn(
-              "flex items-center gap-1.5 h-10 rounded-md px-4 text-sm font-medium",
+              "flex items-center gap-1.5 h-11 rounded-xl px-4 text-sm font-medium",
               "border border-slate-200 bg-white text-slate-700",
               "hover:bg-slate-50 transition-colors duration-150",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40"
@@ -474,14 +475,12 @@ function StepRoleSpecific({
           <button
             type="submit"
             className={cn(
-              "flex-1 flex items-center justify-center gap-2 h-10 rounded-md px-4 text-sm font-semibold text-white",
-              "bg-brand hover:bg-brand-hover active:bg-brand-active",
-              "transition-colors duration-150",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/50"
+              "flex-1 flex items-center justify-center h-11 rounded-xl px-4 text-sm font-medium text-white",
+              "bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 focus-visible:ring-offset-2"
             )}
           >
             Continue
-            <ArrowRight className="size-4" aria-hidden="true" />
           </button>
         </div>
       </form>
@@ -490,7 +489,7 @@ function StepRoleSpecific({
 }
 
 // ---------------------------------------------------------------------------
-// Step 4 â€” Password
+// Step 3 — Password
 // ---------------------------------------------------------------------------
 function StepPassword({
   onBack,
@@ -504,33 +503,35 @@ function StepPassword({
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
-  const { register, handleSubmit, control, formState: { errors } } = useForm<PasswordValues>({
+  const {
+    register,
+    handleSubmit,
+    control,
+    formState: { errors },
+  } = useForm<PasswordValues>({
     resolver: zodResolver(passwordSchema),
     mode: "onTouched",
   });
 
-  // useWatch is React Compiler-safe (avoids stale-UI warning from watch())
   const pwValue = useWatch({ control, name: "password", defaultValue: "" });
 
   const toggleBtnCls = cn(
     "absolute inset-y-0 right-0 flex items-center px-3",
     "text-slate-400 hover:text-slate-600 transition-colors",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 rounded-r-md"
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 rounded-r-xl"
   );
 
   return (
-    <div>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Set your password</h2>
-        <p className="mt-1.5 text-sm text-slate-500">Choose a strong password to secure your account</p>
-      </div>
-
-      <StepIndicator current={3} total={4} />
+    <div className="flex flex-col">
+      <h1>Set your password</h1>
+      <p className="mt-1 text-sm text-slate-500 mb-4">Choose a secure password for your account</p>
 
       <form onSubmit={handleSubmit(onFinalSubmit)} noValidate className="space-y-4">
         {/* Password */}
         <div className="space-y-1.5">
-          <Label htmlFor="s-pw" className={labelCls}>Password</Label>
+          <Label htmlFor="s-pw" className={labelCls}>
+            Password
+          </Label>
           <div className="relative">
             <Input
               id="s-pw"
@@ -542,7 +543,12 @@ function StepPassword({
               className={cn(inputCls(!!errors.password), "pr-10")}
               {...register("password")}
             />
-            <button type="button" aria-label={showPw ? "Hide" : "Show"} onClick={() => setShowPw((p) => !p)} className={toggleBtnCls}>
+            <button
+              type="button"
+              aria-label={showPw ? "Hide password" : "Show password"}
+              onClick={() => setShowPw((p) => !p)}
+              className={toggleBtnCls}
+            >
               {showPw ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
             </button>
           </div>
@@ -552,7 +558,9 @@ function StepPassword({
 
         {/* Confirm */}
         <div className="space-y-1.5">
-          <Label htmlFor="s-confirm-pw" className={labelCls}>Confirm password</Label>
+          <Label htmlFor="s-confirm-pw" className={labelCls}>
+            Confirm password
+          </Label>
           <div className="relative">
             <Input
               id="s-confirm-pw"
@@ -564,20 +572,25 @@ function StepPassword({
               className={cn(inputCls(!!errors.confirmPassword), "pr-10")}
               {...register("confirmPassword")}
             />
-            <button type="button" aria-label={showConfirm ? "Hide" : "Show confirm"} onClick={() => setShowConfirm((p) => !p)} className={toggleBtnCls}>
+            <button
+              type="button"
+              aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
+              onClick={() => setShowConfirm((p) => !p)}
+              className={toggleBtnCls}
+            >
               {showConfirm ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
             </button>
           </div>
           <FieldError id="s-confirm-pw-err" message={errors.confirmPassword?.message} />
         </div>
 
-        <div className="flex gap-2.5 pt-1">
+        <div className="flex gap-2.5 pt-2">
           <button
             type="button"
             onClick={onBack}
             disabled={isSubmitting}
             className={cn(
-              "flex items-center gap-1.5 h-10 rounded-md px-4 text-sm font-medium",
+              "flex items-center gap-1.5 h-11 rounded-xl px-4 text-sm font-medium",
               "border border-slate-200 bg-white text-slate-700",
               "hover:bg-slate-50 transition-colors duration-150",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40",
@@ -591,14 +604,19 @@ function StepPassword({
             type="submit"
             disabled={isSubmitting}
             className={cn(
-              "flex-1 flex items-center justify-center gap-2 h-10 rounded-md px-4 text-sm font-semibold text-white",
-              "bg-brand hover:bg-brand-hover active:bg-brand-active",
-              "transition-colors duration-150",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/50",
+              "flex-1 flex items-center justify-center h-11 rounded-xl px-4 text-sm font-medium text-white",
+              "bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 focus-visible:ring-offset-2",
               "disabled:opacity-60 disabled:cursor-not-allowed"
             )}
           >
-            {isSubmitting ? <><ButtonSpinner /> Creating account...€¦</> : "Create Account"}
+            {isSubmitting ? (
+              <>
+                <ButtonSpinner /> Creating account…
+              </>
+            ) : (
+              "Create Account"
+            )}
           </button>
         </div>
       </form>
@@ -607,33 +625,58 @@ function StepPassword({
 }
 
 // ---------------------------------------------------------------------------
-// Step 5 â€” Account created / status
+// Step 4 — Account created / status
 // ---------------------------------------------------------------------------
-function StepAccountStatus({ email }: { email: string }) {
+function StepAccountStatus({
+  email,
+  role,
+  pendingApproval = false,
+}: {
+  email: string;
+  role: RoleValue | null;
+  pendingApproval?: boolean;
+}) {
+  if (pendingApproval) {
+    return (
+      <div className="text-center py-4">
+        <div className="flex justify-center mb-4">
+          <div className="flex size-12 items-center justify-center rounded-full bg-amber-50 border border-amber-200">
+            <CheckCircle className="size-6 text-amber-600" aria-hidden="true" />
+          </div>
+        </div>
+        <h1 className="mb-2">Waiting for approval</h1>
+        <p className="text-sm font-semibold text-slate-900 mb-2">{email}</p>
+        <p className="text-xs text-slate-500 max-w-sm mx-auto mb-6 leading-relaxed">
+          Your {role ? `${role} ` : ""}profile was saved. An administrator reviews new accounts of this type before they can sign in. Once approved, choose &ldquo;Continue with Google&rdquo; on the sign-in page.
+        </p>
+        <Link href="/login" data-primary className="inline-flex items-center justify-center h-11 rounded-xl px-6 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors">Back to sign in</Link>
+      </div>
+    );
+  }
   return (
     <div className="text-center py-4">
-      <div className="flex justify-center mb-5">
-        <div className="flex size-14 items-center justify-center rounded-full bg-emerald-50 border border-emerald-200">
-          <CheckCircle className="size-7 text-emerald-600" aria-hidden="true" />
+      <div className="flex justify-center mb-4">
+        <div className="flex size-12 items-center justify-center rounded-full bg-emerald-50 border border-emerald-200">
+          <CheckCircle className="size-6 text-emerald-600" aria-hidden="true" />
         </div>
       </div>
-      <h2 className="text-2xl font-bold text-slate-900 tracking-tight mb-2">Account created</h2>
+      <h1 className="mb-2">Account created</h1>
       <p className="text-sm text-slate-500 max-w-xs mx-auto mb-1">
-        We&apos;ve sent a verification email to
+        We&apos;ve registered your incubation account for
       </p>
-      <p className="text-sm font-medium text-slate-800 mb-6">{email}</p>
-      <p className="text-xs text-slate-400 max-w-xs mx-auto mb-8">
-        Your account is pending verification. Please check your inbox and verify your email to activate your AAI-DBITIC account.
+      <p className="text-sm font-semibold text-slate-900 mb-4">{email}</p>
+      <p className="text-xs text-slate-500 max-w-sm mx-auto mb-6 leading-relaxed">
+        Your account is ready. Sign in to access your {role ? `${role} workspace` : "workspace"} and get started.
       </p>
       <Link
-        href="/login"
+        href={`/login?email=${encodeURIComponent(email)}`}
         className={cn(
-          "inline-flex items-center justify-center gap-2 h-10 rounded-md px-6 text-sm font-semibold text-white",
-          "bg-brand hover:bg-brand-hover transition-colors duration-150",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/50"
+          "inline-flex items-center justify-center h-11 rounded-xl px-6 text-sm font-medium text-white",
+          "bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 focus-visible:ring-offset-2"
         )}
       >
-        Go to Sign In
+        Sign in to your account
       </Link>
     </div>
   );
@@ -642,7 +685,6 @@ function StepAccountStatus({ email }: { email: string }) {
 // ---------------------------------------------------------------------------
 // Orchestrator: SignupForm
 // ---------------------------------------------------------------------------
-
 type FormState = {
   role: RoleValue | null;
   basic: BasicValues | null;
@@ -653,11 +695,72 @@ export default function SignupForm() {
   const [step, setStep] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // Google flow: the backend verified a Google identity and gave us a one-time ticket. No password is asked for.
+  const [googleTicket, setGoogleTicket] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [pendingApproval, setPendingApproval] = useState(false);
+  const ticketRead = useRef(false);
   const [formState, setFormState] = useState<FormState>({
-    role: null,
+    role: "student",
     basic: null,
     roleSpecific: null,
   });
+
+  useEffect(() => {
+    if (ticketRead.current) return;
+    const ticket = searchParams.get("googleTicket");
+    if (!ticket) return;
+    ticketRead.current = true;
+    const clean = new URLSearchParams(searchParams.toString());
+    clean.delete("googleTicket");
+    window.history.replaceState(null, "", `${window.location.pathname}${clean.toString() ? `?${clean.toString()}` : ""}`);
+    setGoogleLoading(true);
+    fetch(`${API_URL}/api/auth/google/pending?ticket=${encodeURIComponent(ticket)}`)
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.message || "This Google sign-up link has expired. Please start again.");
+        setGoogleTicket(ticket);
+        setFormState((s) => ({ ...s, basic: { fullName: body.data.name || "", email: body.data.email } }));
+        toast.success("Google verified your e-mail. Choose your account type and finish your profile.");
+      })
+      .catch((error: Error) => toast.error(error.message))
+      .finally(() => setGoogleLoading(false));
+  }, [searchParams]);
+
+  async function handleGoogleSubmit(roleSpecific: RoleSpecificValues) {
+    if (!googleTicket || !formState.role || !formState.basic) return;
+    setIsSubmitting(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/google/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket: googleTicket, name: formState.basic.fullName, role: formState.role, profile: roleSpecific }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.message || "We could not finish your registration. Please try again.");
+        if (res.status === 410 || res.status === 409) setGoogleTicket(null);
+        return;
+      }
+      if (data.status === "pending") {
+        setPendingApproval(true);
+        setStep(4);
+        return;
+      }
+      toast.success("Account created successfully!");
+      const result = await signIn("credentials", { redirect: false, googleTicket: data.ticket });
+      if (result?.ok) {
+        router.replace(`/workspace/${formState.role}/dashboard`);
+        return;
+      }
+      setStep(4);
+    } catch {
+      toast.error("Network error. Please check your connection and try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
 
   async function handleFinalSubmit(passwordValues: PasswordValues) {
     if (!formState.role || !formState.basic) return;
@@ -688,7 +791,22 @@ export default function SignupForm() {
         return;
       }
 
-      // Success â€” advance to confirmation screen
+      toast.success("Account created successfully!");
+
+      // Attempt automatic sign-in so user transitions directly to workspace
+      const signInResult = await signIn("credentials", {
+        redirect: false,
+        email: formState.basic.email,
+        password: passwordValues.password,
+      });
+
+      if (signInResult?.ok) {
+        const dest = `/workspace/${formState.role}/dashboard`;
+        router.replace(dest);
+        return;
+      }
+
+      // If auto sign-in doesn't immediately complete, show step 4 confirmation screen
       setStep(4);
     } catch {
       toast.error("Network error. Please check your connection and try again.");
@@ -697,78 +815,71 @@ export default function SignupForm() {
     }
   }
 
-  async function handleSocialAuth(provider: string) {
-    // OAuth users: role assignment happens post-login via onboarding flow
-    const roleToUse = formState.role || "student";
-    await signIn(provider, { callbackUrl: `/workspace/${roleToUse}/dashboard` });
+  if (googleLoading) {
+    return <div role="status" aria-label="Checking your Google sign-in" className="h-64 animate-pulse rounded-xl bg-slate-100" />;
   }
 
-  const showSocialBlock = step === 0;
-
   return (
-    <div className="w-full rounded-2xl bg-white/85 backdrop-blur-xl border border-white/60 shadow-[0_8px_48px_rgba(0,0,0,0.12)] p-7 max-h-[90vh] overflow-y-auto">
+    <div className="w-full">
+      {step < 4 && <StepIndicator current={step} total={googleTicket ? 3 : 4} />}
+      {googleTicket && formState.basic && step < 4 && (
+        <p className="mb-4 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-slate-600">
+          <GoogleIcon /> Signing up with Google as <strong className="text-slate-900">{formState.basic.email}</strong>. You will not need a password.
+        </p>
+      )}
+      {step === 0 && (
+        <StepRoleSelect
+          selectedRole={formState.role}
+          onSelect={(role) => {
+            setFormState((s) => ({ ...s, role }));
+            setStep(1);
+          }}
+        />
+      )}
 
-      <div className="w-full max-w-[440px]">
-        {step === 0 && (
-          <StepRoleSelect
-            onSelect={(role) => {
-              setFormState((s) => ({ ...s, role }));
-              setStep(1);
-            }}
-          />
-        )}
+      {step === 1 && (
+        <StepBasicInfo
+          onBack={() => setStep(0)}
+          onNext={(basic) => {
+            setFormState((s) => ({ ...s, basic }));
+            setStep(2);
+          }}
+          defaultValues={formState.basic ?? undefined}
+          lockEmail={Boolean(googleTicket)}
+        />
+      )}
 
-        {step === 1 && (
-          <StepBasicInfo
-            onBack={() => setStep(0)}
-            onNext={(basic) => {
-              setFormState((s) => ({ ...s, basic }));
-              setStep(2);
-            }}
-            defaultValues={formState.basic ?? undefined}
-          />
-        )}
+      {step === 2 && formState.role && (
+        <StepRoleSpecific
+          role={formState.role}
+          onBack={() => setStep(1)}
+          onNext={(roleSpecific) => {
+            setFormState((s) => ({ ...s, roleSpecific }));
+            if (googleTicket) {
+              void handleGoogleSubmit(roleSpecific);
+              return;
+            }
+            setStep(3);
+          }}
+          defaultValues={formState.roleSpecific ?? undefined}
+        />
+      )}
 
-        {step === 2 && formState.role && (
-          <StepRoleSpecific
-            role={formState.role}
-            onBack={() => setStep(1)}
-            onNext={(roleSpecific) => {
-              setFormState((s) => ({ ...s, roleSpecific }));
-              setStep(3);
-            }}
-            defaultValues={formState.roleSpecific ?? undefined}
-          />
-        )}
+      {step === 3 && (
+        <StepPassword
+          onBack={() => setStep(2)}
+          onSubmit={(values) => handleFinalSubmit(values)}
+          isSubmitting={isSubmitting}
+        />
+      )}
 
-        {step === 3 && (
-          <StepPassword
-            onBack={() => setStep(2)}
-            onSubmit={(values) => handleFinalSubmit(values)}
-            isSubmitting={isSubmitting}
-          />
-        )}
-
-        {step === 4 && <StepAccountStatus email={formState.basic?.email ?? ""} />}
-
-        {/* Social auth â€” shown only on Step 1 */}
-        {showSocialBlock && (
-          <>
-            <div className="my-5 flex items-center gap-3">
-              <Separator className="flex-1 bg-slate-200" />
-              <span className="text-xs text-slate-400 font-medium">or sign up with</span>
-              <Separator className="flex-1 bg-slate-200" />
-            </div>
-            <div className="flex gap-2.5">
-              <SocialAuthButton provider="google" onClick={handleSocialAuth} />
-              <SocialAuthButton provider="github" onClick={handleSocialAuth} />
-              <SocialAuthButton provider="facebook" onClick={handleSocialAuth} />
-            </div>
-          </>
-        )}
-      </div>
+      {step === 4 && (
+        <StepAccountStatus
+          email={formState.basic?.email ?? ""}
+          role={formState.role}
+          pendingApproval={pendingApproval}
+        />
+      )}
     </div>
   );
 }
-
-

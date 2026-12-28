@@ -50,7 +50,7 @@ export default function SocialAuthButton({ provider, onClick }: SocialAuthButton
       onClick(provider);
     } else {
       console.info(
-        `[AAI-DBITIC] Social auth for "${provider}" is not yet configured. ` +
+        `[DBIT Incubation Centre] Social auth for "${provider}" is not yet configured. ` +
           `This will be connected during the OAuth/backend integration phase.`
       );
     }
@@ -61,10 +61,11 @@ export default function SocialAuthButton({ provider, onClick }: SocialAuthButton
       type="button"
       onClick={handleClick}
       aria-label={label}
+      data-provider={provider}
       className={cn(
-        "flex flex-1 items-center justify-center gap-2",
-        "rounded-md border border-slate-200 bg-white",
-        "px-3 py-2 text-sm font-medium text-slate-700",
+        "flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1",
+        "rounded-sm border border-slate-300 bg-white",
+        "px-1.5 py-2 text-sm font-medium text-slate-700 sm:px-3",
         "transition-colors duration-150",
         "hover:bg-slate-50 hover:border-slate-300",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40",
@@ -72,8 +73,7 @@ export default function SocialAuthButton({ provider, onClick }: SocialAuthButton
       )}
     >
       {icon}
-      {/* Show provider name on sm+ screens; icon-only on mobile */}
-      <span className="hidden sm:inline">
+      <span className="text-xs sm:text-sm">
         {label.replace("Continue with ", "")}
       </span>
     </button>
